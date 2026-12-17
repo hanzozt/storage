@@ -23,7 +23,6 @@ import (
 	"github.com/hanzozt/foundation/v2/stringz"
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 )
 
 type Constrained interface {
@@ -51,7 +50,7 @@ type IndexingContext struct {
 	SetStates  map[Constraint][]FieldTypeAndValue
 }
 
-func (ctx *IndexingContext) Tx() *bbolt.Tx {
+func (ctx *IndexingContext) Tx() Tx {
 	return ctx.Ctx.Tx()
 }
 
@@ -237,7 +236,7 @@ func (ctx *IndexingContext) ProcessBeforeDelete() {
 	}
 }
 
-func (indexer *Indexer) InitializeIndexes(tx *bbolt.Tx, errorHolder errorz.ErrorHolder) {
+func (indexer *Indexer) InitializeIndexes(tx Tx, errorHolder errorz.ErrorHolder) {
 	if !errorHolder.HasError() {
 		for _, index := range indexer.constraints {
 			index.Initialize(tx, errorHolder)
@@ -253,17 +252,17 @@ func (indexer *Indexer) getIndexPath(symbol EntitySymbol) []string {
 }
 
 type ReadIndex interface {
-	Read(tx *bbolt.Tx, val []byte) []byte
+	Read(tx Tx, val []byte) []byte
 }
 
 type SetChangeListener func(ctx MutateContext, rowId []byte, old []FieldTypeAndValue, new []FieldTypeAndValue, holder errorz.ErrorHolder)
 
 type SetReadIndex interface {
 	GetSymbol() EntitySetSymbol
-	Read(tx *bbolt.Tx, key []byte, f func(val []byte))
-	ReadKeys(tx *bbolt.Tx, f func(val []byte))
-	OpenValueCursor(tx *bbolt.Tx, key []byte, forward bool) ast.SetCursor
-	OpenKeyCursor(tx *bbolt.Tx, forward bool) ast.SetCursor
+	Read(tx Tx, key []byte, f func(val []byte))
+	ReadKeys(tx Tx, f func(val []byte))
+	OpenValueCursor(tx Tx, key []byte, forward bool) ast.SetCursor
+	OpenKeyCursor(tx Tx, forward bool) ast.SetCursor
 	AddListener(listener SetChangeListener)
 }
 
@@ -273,7 +272,7 @@ type Constraint interface {
 	ProcessBeforeUpdate(ctx *IndexingContext)
 	ProcessAfterUpdate(ctx *IndexingContext)
 	ProcessBeforeDelete(ctx *IndexingContext)
-	Initialize(tx *bbolt.Tx, errorHolder errorz.ErrorHolder)
+	Initialize(tx Tx, errorHolder errorz.ErrorHolder)
 }
 
 type uniqueIndex struct {
@@ -286,7 +285,7 @@ func (index *uniqueIndex) Label() string {
 	return fmt.Sprintf("unique index on %s.%s", index.symbol.GetStore().GetEntityType(), index.symbol.GetName())
 }
 
-func (index *uniqueIndex) Read(tx *bbolt.Tx, val []byte) []byte {
+func (index *uniqueIndex) Read(tx Tx, val []byte) []byte {
 	indexBucket := index.getIndexBucket(tx)
 	if indexBucket.Err != nil {
 		return nil
@@ -294,7 +293,7 @@ func (index *uniqueIndex) Read(tx *bbolt.Tx, val []byte) []byte {
 	return indexBucket.Get(val)
 }
 
-func (index *uniqueIndex) getIndexBucket(tx *bbolt.Tx) *TypedBucket {
+func (index *uniqueIndex) getIndexBucket(tx Tx) *TypedBucket {
 	indexBucket := Path(tx, index.indexPath...)
 	if indexBucket != nil {
 		return indexBucket
@@ -302,7 +301,7 @@ func (index *uniqueIndex) getIndexBucket(tx *bbolt.Tx) *TypedBucket {
 	return GetOrCreatePath(tx, index.indexPath...)
 }
 
-func (index *uniqueIndex) Initialize(tx *bbolt.Tx, errorHolder errorz.ErrorHolder) {
+func (index *uniqueIndex) Initialize(tx Tx, errorHolder errorz.ErrorHolder) {
 	if !errorHolder.HasError() {
 		bucket := GetOrCreatePath(tx, index.indexPath...)
 		errorHolder.SetError(bucket.Err)
@@ -445,7 +444,7 @@ func (index *setIndex) GetSymbol() EntitySetSymbol {
 	return index.symbol
 }
 
-func (index *setIndex) OpenValueCursor(tx *bbolt.Tx, key []byte, forward bool) ast.SetCursor {
+func (index *setIndex) OpenValueCursor(tx Tx, key []byte, forward bool) ast.SetCursor {
 	indexBaseBucket := Path(tx, index.indexPath...)
 	if indexBaseBucket == nil {
 		return ast.OpenEmptyCursor(tx, forward)
@@ -461,7 +460,7 @@ func (index *setIndex) OpenValueCursor(tx *bbolt.Tx, key []byte, forward bool) a
 	return NewTypedReverseBoltCursor(cursor, TypeString)
 }
 
-func (index *setIndex) Read(tx *bbolt.Tx, key []byte, f func(val []byte)) {
+func (index *setIndex) Read(tx Tx, key []byte, f func(val []byte)) {
 	indexBaseBucket := Path(tx, index.indexPath...)
 	if indexBaseBucket == nil {
 		return
@@ -477,7 +476,7 @@ func (index *setIndex) Read(tx *bbolt.Tx, key []byte, f func(val []byte)) {
 	}
 }
 
-func (index *setIndex) OpenKeyCursor(tx *bbolt.Tx, forward bool) ast.SetCursor {
+func (index *setIndex) OpenKeyCursor(tx Tx, forward bool) ast.SetCursor {
 	indexBucket := Path(tx, index.indexPath...)
 	if indexBucket == nil {
 		return ast.OpenEmptyCursor(tx, forward)
@@ -486,7 +485,7 @@ func (index *setIndex) OpenKeyCursor(tx *bbolt.Tx, forward bool) ast.SetCursor {
 	return NewBoltCursor(cursor, forward)
 }
 
-func (index *setIndex) ReadKeys(tx *bbolt.Tx, f func(val []byte)) {
+func (index *setIndex) ReadKeys(tx Tx, f func(val []byte)) {
 	indexBucket := Path(tx, index.indexPath...)
 	if indexBucket == nil {
 		return
@@ -576,14 +575,14 @@ func (index *setIndex) ProcessBeforeDelete(ctx *IndexingContext) {
 	}
 }
 
-func (index *setIndex) Initialize(tx *bbolt.Tx, errorHolder errorz.ErrorHolder) {
+func (index *setIndex) Initialize(tx Tx, errorHolder errorz.ErrorHolder) {
 	if !errorHolder.HasError() {
 		bucket := GetOrCreatePath(tx, index.indexPath...)
 		errorHolder.SetError(bucket.Err)
 	}
 }
 
-func (index *setIndex) getIndexBucket(tx *bbolt.Tx, key []byte) *TypedBucket {
+func (index *setIndex) getIndexBucket(tx Tx, key []byte) *TypedBucket {
 	indexBucket := Path(tx, index.indexPath...)
 	if indexBucket == nil {
 		return ErrBucket(errors.Errorf("bucket at %+v for index not created", index.indexPath))
@@ -591,7 +590,7 @@ func (index *setIndex) getIndexBucket(tx *bbolt.Tx, key []byte) *TypedBucket {
 	return indexBucket.GetOrCreateBucket(string(key))
 }
 
-func (index *setIndex) deleteIndexKey(tx *bbolt.Tx, key []byte) error {
+func (index *setIndex) deleteIndexKey(tx Tx, key []byte) error {
 	indexBucket := Path(tx, index.indexPath...)
 	if indexBucket == nil {
 		return errors.Errorf("bucket at %+v for index not created", index.indexPath)
@@ -750,7 +749,7 @@ func (index *fkIndex) ProcessBeforeDelete(ctx *IndexingContext) {
 	}
 }
 
-func (index *fkIndex) getIndexBucket(tx *bbolt.Tx, fkId []byte) *TypedBucket {
+func (index *fkIndex) getIndexBucket(tx Tx, fkId []byte) *TypedBucket {
 	fkStore := index.fkSymbol.GetStore()
 	entityBucket := fkStore.GetEntityBucket(tx, fkId)
 	if entityBucket == nil {
@@ -759,7 +758,7 @@ func (index *fkIndex) getIndexBucket(tx *bbolt.Tx, fkId []byte) *TypedBucket {
 	return entityBucket.GetOrCreatePath(index.fkSymbol.GetPath()...)
 }
 
-func (index *fkIndex) getIndexBucketReadOnly(tx *bbolt.Tx, fkId []byte) *TypedBucket {
+func (index *fkIndex) getIndexBucketReadOnly(tx Tx, fkId []byte) *TypedBucket {
 	fkStore := index.fkSymbol.GetStore()
 	entityBucket := fkStore.GetEntityBucket(tx, fkId)
 	if entityBucket == nil {
@@ -768,7 +767,7 @@ func (index *fkIndex) getIndexBucketReadOnly(tx *bbolt.Tx, fkId []byte) *TypedBu
 	return entityBucket.GetPath(index.fkSymbol.GetPath()...)
 }
 
-func (index *fkIndex) Initialize(_ *bbolt.Tx, _ errorz.ErrorHolder) {
+func (index *fkIndex) Initialize(_ Tx, _ errorz.ErrorHolder) {
 	// nothing to do, as this index has no static location
 }
 
@@ -895,7 +894,7 @@ func (index *fkDeleteConstraint) ProcessBeforeDelete(ctx *IndexingContext) {
 	}
 }
 
-func (index *fkDeleteConstraint) Initialize(*bbolt.Tx, errorz.ErrorHolder) {
+func (index *fkDeleteConstraint) Initialize(Tx, errorz.ErrorHolder) {
 	// nothing to do, as this index has no static location
 }
 
@@ -953,7 +952,7 @@ func (index *fkConstraint) ProcessAfterUpdate(ctx *IndexingContext) {
 
 func (index *fkConstraint) ProcessBeforeDelete(*IndexingContext) {}
 
-func (index *fkConstraint) Initialize(*bbolt.Tx, errorz.ErrorHolder) {
+func (index *fkConstraint) Initialize(Tx, errorz.ErrorHolder) {
 	// nothing to do, as this index has no static location
 }
 
@@ -1043,7 +1042,7 @@ func (index *fkDeleteCascadeConstraint) ProcessBeforeDelete(ctx *IndexingContext
 	}
 }
 
-func (index *fkDeleteCascadeConstraint) Initialize(*bbolt.Tx, errorz.ErrorHolder) {
+func (index *fkDeleteCascadeConstraint) Initialize(Tx, errorz.ErrorHolder) {
 	// nothing to do, as this index has no static location
 }
 

@@ -23,7 +23,6 @@ import (
 	"github.com/hanzozt/foundation/v2/errorz"
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 	"math"
 	"reflect"
 	"strconv"
@@ -88,11 +87,11 @@ func ErrBucket(err error) *TypedBucket {
 	return &TypedBucket{ErrorHolderImpl: &errorz.ErrorHolderImpl{Err: err}}
 }
 
-func newRootTypedBucket(bucket *bbolt.Bucket) *TypedBucket {
+func newRootTypedBucket(bucket Bucket) *TypedBucket {
 	return NewTypedBucket(nil, bucket)
 }
 
-func NewTypedBucket(parent *TypedBucket, bucket *bbolt.Bucket) *TypedBucket {
+func NewTypedBucket(parent *TypedBucket, bucket Bucket) *TypedBucket {
 	return &TypedBucket{
 		Bucket:          bucket,
 		parent:          parent,
@@ -101,12 +100,12 @@ func NewTypedBucket(parent *TypedBucket, bucket *bbolt.Bucket) *TypedBucket {
 }
 
 type TypedBucket struct {
-	*bbolt.Bucket
+	Bucket
 	parent *TypedBucket
 	*errorz.ErrorHolderImpl
 }
 
-func (bucket *TypedBucket) Tx() *bbolt.Tx {
+func (bucket *TypedBucket) Tx() Tx {
 	if bucket.Bucket == nil && bucket.parent != nil {
 		return bucket.parent.Tx()
 	}
@@ -934,11 +933,11 @@ func (bucket *TypedBucket) OpenSeekableCursor() ast.SeekableSetCursor {
 	return NewForwardBoltCursor(bucket.Cursor())
 }
 
-func (bucket *TypedBucket) OpenCursor(_ *bbolt.Tx, forward bool) ast.SetCursor {
+func (bucket *TypedBucket) OpenCursor(_ Tx, forward bool) ast.SetCursor {
 	return NewBoltCursor(bucket.Cursor(), forward)
 }
 
-func (bucket *TypedBucket) OpenTypedCursor(_ *bbolt.Tx, forward bool) ast.SetCursor {
+func (bucket *TypedBucket) OpenTypedCursor(_ Tx, forward bool) ast.SetCursor {
 	if forward {
 		return NewTypedForwardBoltCursor(bucket.Cursor(), TypeString)
 	}

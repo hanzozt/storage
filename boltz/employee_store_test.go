@@ -18,7 +18,6 @@ package boltz
 
 import (
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 	"sort"
 )
 
@@ -111,7 +110,7 @@ func (store *employeeStoreImpl) initializeLinked() {
 	store.locationsCollection = store.AddLinkCollection(store.symbolLocations, store.stores.location.symbolEmployees)
 }
 
-func (store *employeeStoreImpl) getEmployeesWithRoleAttribute(tx *bbolt.Tx, role string) []string {
+func (store *employeeStoreImpl) getEmployeesWithRoleAttribute(tx Tx, role string) []string {
 	var result []string
 	store.indexRoles.Read(tx, []byte(role), func(val []byte) {
 		result = append(result, string(val))

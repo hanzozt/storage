@@ -18,7 +18,6 @@ package boltz
 
 import (
 	"context"
-	"go.etcd.io/bbolt"
 )
 
 type CommitAction interface {
@@ -26,11 +25,11 @@ type CommitAction interface {
 }
 
 type MutateContext interface {
-	Tx() *bbolt.Tx
+	Tx() Tx
 	AddPreCommitAction(func(ctx MutateContext) error)
 	runPreCommitActions() error
 	AddCommitAction(func())
-	setTx(tx *bbolt.Tx) MutateContext
+	setTx(tx Tx) MutateContext
 	IsSystemContext() bool
 	GetSystemContext() MutateContext
 	Context() context.Context
@@ -44,7 +43,7 @@ func NewMutateContext(context context.Context) MutateContext {
 	return ctx
 }
 
-func NewTxMutateContext(context context.Context, tx *bbolt.Tx) MutateContext {
+func NewTxMutateContext(context context.Context, tx Tx) MutateContext {
 	ctx := &mutateContext{
 		ctx: context,
 	}
@@ -53,7 +52,7 @@ func NewTxMutateContext(context context.Context, tx *bbolt.Tx) MutateContext {
 }
 
 type mutateContext struct {
-	tx               *bbolt.Tx
+	tx               Tx
 	ctx              context.Context
 	preCommitActions []func(MutateContext) error
 	commitActions    []func()
@@ -67,11 +66,11 @@ func (self *mutateContext) IsSystemContext() bool {
 	return false
 }
 
-func (self *mutateContext) Tx() *bbolt.Tx {
+func (self *mutateContext) Tx() Tx {
 	return self.tx
 }
 
-func (self *mutateContext) setTx(tx *bbolt.Tx) MutateContext {
+func (self *mutateContext) setTx(tx Tx) MutateContext {
 	self.tx = tx
 	if tx != nil {
 		tx.OnCommit(self.handleCommit)
@@ -142,11 +141,11 @@ func (self *systemMutateContext) GetSystemContext() MutateContext {
 	return self
 }
 
-func (self *systemMutateContext) Tx() *bbolt.Tx {
+func (self *systemMutateContext) Tx() Tx {
 	return self.wrapped.Tx()
 }
 
-func (self *systemMutateContext) setTx(tx *bbolt.Tx) MutateContext {
+func (self *systemMutateContext) setTx(tx Tx) MutateContext {
 	return self.wrapped.setTx(tx)
 }
 

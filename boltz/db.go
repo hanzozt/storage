@@ -63,8 +63,9 @@ type Db interface {
 	io.Closer
 	Update(ctx MutateContext, fn func(ctx MutateContext) error) error
 	Batch(ctx MutateContext, fn func(ctx MutateContext) error) error
-	View(fn func(tx *bbolt.Tx) error) error
-	RootBucket(tx *bbolt.Tx) (*bbolt.Bucket, error)
+	View(fn func(tx Tx) error) error
+	RootBucket(tx Tx) (Bucket, error)
+	Stats() DbStats
 
 	// SetContextDecorator provides the db with a method it can use to decorate MutateContext instances
 	SetContextDecorator(f func(ctx MutateContext))
@@ -76,7 +77,7 @@ type Db interface {
 	Snapshot(path string) (string, string, error)
 
 	// SnapshotInTx makes a copy of the bolt file at the given location, using an existing tx
-	SnapshotInTx(tx *bbolt.Tx, path string) (string, string, error)
+	SnapshotInTx(tx Tx, path string) (string, string, error)
 
 	StreamToWriter(w io.Writer) error
 
@@ -158,7 +159,8 @@ func (self *DbImpl) Update(ctx MutateContext, fn func(ctx MutateContext) error) 
 
 		defer ctx.setTx(nil)
 
-		return self.db.Update(func(tx *bbolt.Tx) error {
+		return self.db.Update(func(rawTx *bbolt.Tx) error {
+			tx := WrapBoltTx(rawTx)
 			ctx.setTx(tx)
 
 			if self.contextDecorator != nil {
@@ -203,8 +205,8 @@ func (self *DbImpl) Batch(ctx MutateContext, fn func(ctx MutateContext) error) e
 			self.contextDecorator(ctx)
 		}
 
-		return self.db.Batch(func(tx *bbolt.Tx) error {
-			ctx.setTx(tx)
+		return self.db.Batch(func(rawTx *bbolt.Tx) error {
+			ctx.setTx(WrapBoltTx(rawTx))
 			if err := fn(ctx); err != nil {
 				return err
 			}
@@ -215,20 +217,29 @@ func (self *DbImpl) Batch(ctx MutateContext, fn func(ctx MutateContext) error) e
 	return fn(ctx)
 }
 
-func (self *DbImpl) View(fn func(tx *bbolt.Tx) error) error {
+func (self *DbImpl) View(fn func(tx Tx) error) error {
 	self.reloadLock.RLock()
 	defer self.reloadLock.RUnlock()
-	return self.db.View(fn)
+	return self.db.View(func(rawTx *bbolt.Tx) error {
+		return fn(WrapBoltTx(rawTx))
+	})
 }
 
-func (self *DbImpl) Stats() bbolt.Stats {
+func (self *DbImpl) Stats() DbStats {
+	self.reloadLock.RLock()
+	defer self.reloadLock.RUnlock()
+
+	return DbStats{OpenTxN: self.db.Stats().OpenTxN}
+}
+
+func (self *DbImpl) BoltStats() bbolt.Stats {
 	self.reloadLock.RLock()
 	defer self.reloadLock.RUnlock()
 
 	return self.db.Stats()
 }
 
-func (self *DbImpl) RootBucket(tx *bbolt.Tx) (*bbolt.Bucket, error) {
+func (self *DbImpl) RootBucket(tx Tx) (Bucket, error) {
 	self.reloadLock.RLock()
 	defer self.reloadLock.RUnlock()
 
@@ -248,7 +259,7 @@ func (self *DbImpl) GetDefaultSnapshotPath() string {
 func (self *DbImpl) Snapshot(path string) (string, string, error) {
 	var actualPath string
 	var snapshotId string
-	err := self.View(func(tx *bbolt.Tx) error {
+	err := self.View(func(tx Tx) error {
 		var err error
 		actualPath, snapshotId, err = self.SnapshotInTx(tx, path)
 		return err
@@ -259,7 +270,7 @@ func (self *DbImpl) Snapshot(path string) (string, string, error) {
 	return actualPath, snapshotId, nil
 }
 
-func (self *DbImpl) SnapshotInTx(tx *bbolt.Tx, path string) (string, string, error) {
+func (self *DbImpl) SnapshotInTx(tx Tx, path string) (string, string, error) {
 	self.reloadLock.RLock()
 	defer self.reloadLock.RUnlock()
 
@@ -394,7 +405,7 @@ func (self *DbImpl) MarkAsSnapshot(path string) (string, error) {
 
 func (self *DbImpl) GetSnapshotId() (*string, error) {
 	var snapshotId *string
-	err := self.View(func(tx *bbolt.Tx) error {
+	err := self.View(func(tx Tx) error {
 		if b := Path(tx, Metadata); b != nil {
 			snapshotId = b.GetString(SnapshotId)
 		}

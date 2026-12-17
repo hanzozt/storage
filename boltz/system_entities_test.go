@@ -21,8 +21,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/hanzozt/storage/ast"
 	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
-	"os"
 	"testing"
 )
 
@@ -89,17 +87,11 @@ type systemEntitiesTest struct {
 
 func (test *systemEntitiesTest) init() {
 	test.dbTest.init()
-	var err error
-	test.dbFile, err = os.CreateTemp("", "query-bolt-test-db")
-	test.NoError(err)
-	test.NoError(test.dbFile.Close())
-	test.db, err = bbolt.Open(test.dbFile.Name(), 0, bbolt.DefaultOptions)
-	test.NoError(err)
 
 	test.fooStore = newFooStore()
 	test.fooStore.initializeLocal()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		test.fooStore.InitializeIndexes(tx, test)
 		return nil
 	})
@@ -124,33 +116,28 @@ func TestSystemEntities_NonSystem(t *testing.T) {
 	store := test.fooStore
 
 	foo := test.newFoo()
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx)
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx)
-	test.NoError(store.Create(ctx, foo))
+		foo.Name = uuid.NewString()
+		test.NoError(store.Update(ctx, foo, nil))
 
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
+		fooCheck, _, err = store.FindById(tx, foo.Id)
+		test.NoError(err)
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	foo.Name = uuid.NewString()
-	test.NoError(store.Update(ctx, foo, nil))
-
-	fooCheck, _, err = store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	test.NoError(store.DeleteById(ctx, foo.Id))
+		test.NoError(store.DeleteById(ctx, foo.Id))
+		return nil
+	}))
 }
 
 func TestSystemEntities_System(t *testing.T) {
@@ -164,33 +151,28 @@ func TestSystemEntities_System(t *testing.T) {
 	foo := test.newFoo()
 	foo.IsSystem = true
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx).GetSystemContext()
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx).GetSystemContext()
-	test.NoError(store.Create(ctx, foo))
+		foo.Name = uuid.NewString()
+		test.NoError(store.Update(ctx, foo, nil))
 
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
+		fooCheck, _, err = store.FindById(tx, foo.Id)
+		test.NoError(err)
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	foo.Name = uuid.NewString()
-	test.NoError(store.Update(ctx, foo, nil))
-
-	fooCheck, _, err = store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	test.NoError(store.DeleteById(ctx, foo.Id))
+		test.NoError(store.DeleteById(ctx, foo.Id))
+		return nil
+	}))
 }
 
 func TestSystemEntities_NonSystemCreateSystem(t *testing.T) {
@@ -204,17 +186,12 @@ func TestSystemEntities_NonSystemCreateSystem(t *testing.T) {
 	foo := test.newFoo()
 	foo.IsSystem = true
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
-
-	defer func() {
-		err = tx.Commit()
-		test.NoError(err)
-	}()
-
-	ctx := newTestMutateContext(tx)
-	err = store.Create(ctx, foo)
-	test.EqualError(err, fmt.Sprintf("cannot create system foo in a non-system context (id=%v)", foo.Id))
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx)
+		err := store.Create(ctx, foo)
+		test.EqualError(err, fmt.Sprintf("cannot create system foo in a non-system context (id=%v)", foo.Id))
+		return nil
+	}))
 }
 
 func TestSystemEntities_NonSystemUpdateSystem(t *testing.T) {
@@ -228,26 +205,21 @@ func TestSystemEntities_NonSystemUpdateSystem(t *testing.T) {
 	foo := test.newFoo()
 	foo.IsSystem = true
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx).GetSystemContext()
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx).GetSystemContext()
-	test.NoError(store.Create(ctx, foo))
-
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	foo.Name = uuid.NewString()
-	err = store.Update(newTestMutateContext(tx), foo, nil)
-	test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_UPDATED: The entity requested for update can not be updated: cannot update system foo in a non-system context (id=%v)", foo.Id))
+		foo.Name = uuid.NewString()
+		err = store.Update(newTestMutateContext(tx), foo, nil)
+		test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_UPDATED: The entity requested for update can not be updated: cannot update system foo in a non-system context (id=%v)", foo.Id))
+		return nil
+	}))
 }
 
 func TestSystemEntities_NonSystemDeleteSystem(t *testing.T) {
@@ -261,34 +233,29 @@ func TestSystemEntities_NonSystemDeleteSystem(t *testing.T) {
 	foo := test.newFoo()
 	foo.IsSystem = true
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx).GetSystemContext()
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx).GetSystemContext()
-	test.NoError(store.Create(ctx, foo))
+		foo.Name = uuid.NewString()
+		test.NoError(store.Update(ctx, foo, nil))
 
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
+		fooCheck, _, err = store.FindById(tx, foo.Id)
+		test.NoError(err)
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	foo.Name = uuid.NewString()
-	test.NoError(store.Update(ctx, foo, nil))
-
-	fooCheck, _, err = store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	err = store.DeleteById(newTestMutateContext(tx), foo.Id)
-	test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_DELETED: The entity requested for delete can not be deleted: cannot delete system foo in a non-system context (id=%v)", foo.Id))
+		err = store.DeleteById(newTestMutateContext(tx), foo.Id)
+		test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_DELETED: The entity requested for delete can not be deleted: cannot delete system foo in a non-system context (id=%v)", foo.Id))
+		return nil
+	}))
 }
 
 func TestSystemEntities_NonSystemConvertToSystem(t *testing.T) {
@@ -301,32 +268,27 @@ func TestSystemEntities_NonSystemConvertToSystem(t *testing.T) {
 
 	foo := test.newFoo()
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx)
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx)
-	test.NoError(store.Create(ctx, foo))
+		foo.Name = uuid.NewString()
+		foo.IsSystem = true
+		test.NoError(store.Update(newTestMutateContext(tx), foo, nil))
 
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	foo.Name = uuid.NewString()
-	foo.IsSystem = true
-	test.NoError(store.Update(newTestMutateContext(tx), foo, nil))
-
-	fooCheck, _, err = store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(false, fooCheck.IsSystem)
+		fooCheck, _, err = store.FindById(tx, foo.Id)
+		test.NoError(err)
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(false, fooCheck.IsSystem)
+		return nil
+	}))
 }
 
 func TestSystemEntities_NonSystemConvertFromSystem(t *testing.T) {
@@ -340,25 +302,20 @@ func TestSystemEntities_NonSystemConvertFromSystem(t *testing.T) {
 	foo := test.newFoo()
 	foo.IsSystem = true
 
-	tx, err := test.db.Begin(true)
-	test.NoError(err)
+	test.NoError(test.db.Update(func(tx Tx) error {
+		ctx := newTestMutateContext(tx).GetSystemContext()
+		test.NoError(store.Create(ctx, foo))
 
-	defer func() {
-		err = tx.Commit()
+		fooCheck, _, err := store.FindById(tx, foo.Id)
 		test.NoError(err)
-	}()
+		test.Equal(foo.Id, fooCheck.Id)
+		test.Equal(foo.Name, fooCheck.Name)
+		test.Equal(foo.IsSystem, fooCheck.IsSystem)
 
-	ctx := newTestMutateContext(tx).GetSystemContext()
-	test.NoError(store.Create(ctx, foo))
-
-	fooCheck, _, err := store.FindById(tx, foo.Id)
-	test.NoError(err)
-	test.Equal(foo.Id, fooCheck.Id)
-	test.Equal(foo.Name, fooCheck.Name)
-	test.Equal(foo.IsSystem, fooCheck.IsSystem)
-
-	foo.Name = uuid.NewString()
-	foo.IsSystem = false
-	err = store.Update(newTestMutateContext(tx), foo, nil)
-	test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_UPDATED: The entity requested for update can not be updated: cannot update system foo in a non-system context (id=%v)", foo.Id))
+		foo.Name = uuid.NewString()
+		foo.IsSystem = false
+		err = store.Update(newTestMutateContext(tx), foo, nil)
+		test.EqualError(err, fmt.Sprintf("ENTITY_CAN_NOT_BE_UPDATED: The entity requested for update can not be updated: cannot update system foo in a non-system context (id=%v)", foo.Id))
+		return nil
+	}))
 }

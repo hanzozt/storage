@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"github.com/hanzozt/foundation/v2/errorz"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 )
 
 func NewSystemEntityEnforcementConstraint(store Store) Constraint {
@@ -56,7 +55,7 @@ func (self *systemEntityConstraint) ProcessBeforeDelete(ctx *IndexingContext) {
 	}
 }
 
-func (self *systemEntityConstraint) Initialize(*bbolt.Tx, errorz.ErrorHolder) {}
+func (self *systemEntityConstraint) Initialize(Tx, errorz.ErrorHolder) {}
 
 func (self *systemEntityConstraint) CheckIntegrity(MutateContext, bool, func(err error, fixed bool)) error {
 	return nil

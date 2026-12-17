@@ -19,7 +19,6 @@ package boltz
 import (
 	"github.com/hanzozt/foundation/v2/errorz"
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 const (
@@ -31,13 +30,13 @@ type RowComparator interface {
 }
 
 type Scanner interface {
-	Scan(tx *bbolt.Tx, query ast.Query) ([]string, int64, error)
-	ScanCursor(tx *bbolt.Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error)
+	Scan(tx Tx, query ast.Query) ([]string, int64, error)
+	ScanCursor(tx Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error)
 }
 
 type RowCursor interface {
 	CurrentRow() []byte
-	Tx() *bbolt.Tx
+	Tx() Tx
 }
 
 type EntitySymbol interface {
@@ -47,7 +46,7 @@ type EntitySymbol interface {
 	GetType() ast.NodeType
 	GetName() string
 	IsSet() bool
-	Eval(tx *bbolt.Tx, rowId []byte) (FieldType, []byte)
+	Eval(tx Tx, rowId []byte) (FieldType, []byte)
 }
 
 type SymbolMapper interface {
@@ -59,7 +58,7 @@ type symbolMapWrapper struct {
 	SymbolMapper
 }
 
-func (wrapper *symbolMapWrapper) Eval(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+func (wrapper *symbolMapWrapper) Eval(tx Tx, rowId []byte) (FieldType, []byte) {
 	fieldType, value := wrapper.EntitySymbol.Eval(tx, rowId)
 	return wrapper.Map(wrapper.EntitySymbol, fieldType, value)
 }
@@ -124,11 +123,11 @@ func (ctx *MapContext) Stop() {
 type EntitySetSymbol interface {
 	EntitySymbol
 	GetRuntimeSymbol() RuntimeEntitySetSymbol
-	EvalStringList(tx *bbolt.Tx, key []byte) []string
-	Map(tx *bbolt.Tx, key []byte, f func(ctx *MapContext)) error
+	EvalStringList(tx Tx, key []byte) []string
+	Map(tx Tx, key []byte, f func(ctx *MapContext)) error
 }
 
 type RuntimeEntitySetSymbol interface {
 	EntitySymbol
-	OpenCursor(tx *bbolt.Tx, rowId []byte) ast.SetCursor
+	OpenCursor(tx Tx, rowId []byte) ast.SetCursor
 }

@@ -3,7 +3,7 @@ package ast
 import (
 	"bytes"
 	"github.com/biogo/store/llrb"
-	"go.etcd.io/bbolt"
+	"github.com/hanzozt/storage/kv"
 )
 
 var EmptyCursor emptyCursor
@@ -26,7 +26,7 @@ func NewEmptyCursor() SetCursor {
 	return emptyCursor{}
 }
 
-func OpenEmptyCursor(_ *bbolt.Tx, _ bool) SetCursor {
+func OpenEmptyCursor(_ kv.Tx, _ bool) SetCursor {
 	return emptyCursor{}
 }
 

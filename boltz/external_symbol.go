@@ -2,14 +2,13 @@ package boltz
 
 import (
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 type ExternalSymbol struct {
 	store    Store
 	name     string
 	nodeType ast.NodeType
-	impl     func(tx *bbolt.Tx, rowId []byte) (FieldType, []byte)
+	impl     func(tx Tx, rowId []byte) (FieldType, []byte)
 }
 
 func (self *ExternalSymbol) GetStore() Store {
@@ -36,7 +35,7 @@ func (self *ExternalSymbol) IsSet() bool {
 	return false
 }
 
-func (self *ExternalSymbol) Eval(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+func (self *ExternalSymbol) Eval(tx Tx, rowId []byte) (FieldType, []byte) {
 	return self.impl(tx, rowId)
 }
 
@@ -45,7 +44,7 @@ func NewBoolFuncSymbol(store Store, name string, f func(id string) bool) EntityS
 		store:    store,
 		name:     name,
 		nodeType: ast.NodeTypeBool,
-		impl: func(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+		impl: func(tx Tx, rowId []byte) (FieldType, []byte) {
 			result := f(string(rowId))
 			buf := make([]byte, 1)
 			if result {
@@ -61,7 +60,7 @@ func NewStringFuncSymbol(store Store, name string, f func(id string) *string) En
 		store:    store,
 		name:     name,
 		nodeType: ast.NodeTypeString,
-		impl: func(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+		impl: func(tx Tx, rowId []byte) (FieldType, []byte) {
 			result := f(string(rowId))
 			if result == nil {
 				return TypeString, nil

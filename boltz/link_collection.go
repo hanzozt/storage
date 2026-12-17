@@ -20,21 +20,20 @@ import (
 	"bytes"
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 	"sort"
 )
 
 type LinkCollection interface {
 	Checkable
-	AddLinks(tx *bbolt.Tx, id string, keys ...string) error
-	AddLink(tx *bbolt.Tx, id []byte, key []byte) (bool, error)
-	RemoveLinks(tx *bbolt.Tx, id string, keys ...string) error
-	RemoveLink(tx *bbolt.Tx, id []byte, keys []byte) (bool, error)
-	SetLinks(tx *bbolt.Tx, id string, keys []string) error
-	GetLinks(tx *bbolt.Tx, id string) []string
-	IterateLinks(tx *bbolt.Tx, id []byte) ast.SeekableSetCursor
-	IsLinked(tx *bbolt.Tx, id, relatedId []byte) bool
-	EntityDeleted(tx *bbolt.Tx, id string) error
+	AddLinks(tx Tx, id string, keys ...string) error
+	AddLink(tx Tx, id []byte, key []byte) (bool, error)
+	RemoveLinks(tx Tx, id string, keys ...string) error
+	RemoveLink(tx Tx, id []byte, keys []byte) (bool, error)
+	SetLinks(tx Tx, id string, keys []string) error
+	GetLinks(tx Tx, id string) []string
+	IterateLinks(tx Tx, id []byte) ast.SeekableSetCursor
+	IsLinked(tx Tx, id, relatedId []byte) bool
+	EntityDeleted(tx Tx, id string) error
 	GetFieldSymbol() EntitySymbol
 	GetLinkedSymbol() EntitySymbol
 }
@@ -52,11 +51,11 @@ func (collection *linkCollectionImpl) GetLinkedSymbol() EntitySymbol {
 	return collection.otherField
 }
 
-func (collection *linkCollectionImpl) getFieldBucketForStringId(tx *bbolt.Tx, id string) *TypedBucket {
+func (collection *linkCollectionImpl) getFieldBucketForStringId(tx Tx, id string) *TypedBucket {
 	return collection.getFieldBucket(tx, []byte(id))
 }
 
-func (collection *linkCollectionImpl) getFieldBucket(tx *bbolt.Tx, id []byte) *TypedBucket {
+func (collection *linkCollectionImpl) getFieldBucket(tx Tx, id []byte) *TypedBucket {
 	entityBucket := collection.field.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return ErrBucket(errors.Errorf("%v not found with id %v", collection.field.GetStore().GetEntityType(), id))
@@ -64,7 +63,7 @@ func (collection *linkCollectionImpl) getFieldBucket(tx *bbolt.Tx, id []byte) *T
 	return entityBucket.GetOrCreatePath(collection.field.GetPath()...)
 }
 
-func (collection *linkCollectionImpl) AddLinks(tx *bbolt.Tx, id string, keys ...string) error {
+func (collection *linkCollectionImpl) AddLinks(tx Tx, id string, keys ...string) error {
 	fieldBucket := collection.getFieldBucketForStringId(tx, id)
 	if !fieldBucket.HasError() {
 		byteId := []byte(id)
@@ -77,7 +76,7 @@ func (collection *linkCollectionImpl) AddLinks(tx *bbolt.Tx, id string, keys ...
 	return fieldBucket.Err
 }
 
-func (collection *linkCollectionImpl) AddLink(tx *bbolt.Tx, id []byte, key []byte) (bool, error) {
+func (collection *linkCollectionImpl) AddLink(tx Tx, id []byte, key []byte) (bool, error) {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if !fieldBucket.HasError() {
 		return collection.checkAndLink(tx, fieldBucket, id, key)
@@ -85,7 +84,7 @@ func (collection *linkCollectionImpl) AddLink(tx *bbolt.Tx, id []byte, key []byt
 	return false, fieldBucket.Err
 }
 
-func (collection *linkCollectionImpl) RemoveLinks(tx *bbolt.Tx, id string, keys ...string) error {
+func (collection *linkCollectionImpl) RemoveLinks(tx Tx, id string, keys ...string) error {
 	fieldBucket := collection.getFieldBucketForStringId(tx, id)
 	if !fieldBucket.HasError() {
 		byteId := []byte(id)
@@ -98,7 +97,7 @@ func (collection *linkCollectionImpl) RemoveLinks(tx *bbolt.Tx, id string, keys 
 	return fieldBucket.Err
 }
 
-func (collection *linkCollectionImpl) RemoveLink(tx *bbolt.Tx, id []byte, key []byte) (bool, error) {
+func (collection *linkCollectionImpl) RemoveLink(tx Tx, id []byte, key []byte) (bool, error) {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if !fieldBucket.HasError() {
 		return collection.checkAndUnlink(tx, fieldBucket, id, key)
@@ -106,7 +105,7 @@ func (collection *linkCollectionImpl) RemoveLink(tx *bbolt.Tx, id []byte, key []
 	return false, fieldBucket.Err
 }
 
-func (collection *linkCollectionImpl) SetLinks(tx *bbolt.Tx, id string, keys []string) error {
+func (collection *linkCollectionImpl) SetLinks(tx Tx, id string, keys []string) error {
 	sort.Strings(keys)
 	fieldBucket := collection.getFieldBucketForStringId(tx, id)
 
@@ -158,7 +157,7 @@ func (collection *linkCollectionImpl) SetLinks(tx *bbolt.Tx, id string, keys []s
 	return collection.AddLinks(tx, id, toAdd...)
 }
 
-func (collection *linkCollectionImpl) EntityDeleted(tx *bbolt.Tx, id string) error {
+func (collection *linkCollectionImpl) EntityDeleted(tx Tx, id string) error {
 	bId := []byte(id)
 	fieldBucket := collection.getFieldBucketForStringId(tx, id)
 
@@ -176,13 +175,13 @@ func (collection *linkCollectionImpl) EntityDeleted(tx *bbolt.Tx, id string) err
 	return fieldBucket.Err
 }
 
-func (collection *linkCollectionImpl) IsLinked(tx *bbolt.Tx, id, relatedId []byte) bool {
+func (collection *linkCollectionImpl) IsLinked(tx Tx, id, relatedId []byte) bool {
 	cursor := collection.IterateLinks(tx, id)
 	cursor.Seek(relatedId)
 	return cursor.IsValid() && bytes.Equal(cursor.Current(), relatedId)
 }
 
-func (collection *linkCollectionImpl) GetLinks(tx *bbolt.Tx, id string) []string {
+func (collection *linkCollectionImpl) GetLinks(tx Tx, id string) []string {
 	fieldBucket := collection.getFieldBucketForStringId(tx, id)
 	if !fieldBucket.HasError() {
 		return fieldBucket.ReadStringList()
@@ -190,7 +189,7 @@ func (collection *linkCollectionImpl) GetLinks(tx *bbolt.Tx, id string) []string
 	return nil
 }
 
-func (collection *linkCollectionImpl) IterateLinks(tx *bbolt.Tx, id []byte) ast.SeekableSetCursor {
+func (collection *linkCollectionImpl) IterateLinks(tx Tx, id []byte) ast.SeekableSetCursor {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if !fieldBucket.HasError() {
 		return fieldBucket.IterateStringList()
@@ -248,7 +247,7 @@ func (collection *linkCollectionImpl) CheckIntegrity(ctx MutateContext, fix bool
 	return nil
 }
 
-func (collection *linkCollectionImpl) checkAndLink(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (bool, error) {
+func (collection *linkCollectionImpl) checkAndLink(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (bool, error) {
 	changed, err := fieldBucket.CheckAndSetListEntry(TypeString, associatedId)
 	if err != nil {
 		return false, err
@@ -256,14 +255,14 @@ func (collection *linkCollectionImpl) checkAndLink(tx *bbolt.Tx, fieldBucket *Ty
 	return changed, collection.otherField.AddLink(tx, associatedId, id)
 }
 
-func (collection *linkCollectionImpl) link(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) error {
+func (collection *linkCollectionImpl) link(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) error {
 	if fieldBucket.SetListEntry(TypeString, associatedId).Err != nil {
 		return fieldBucket.Err
 	}
 	return collection.otherField.AddLink(tx, associatedId, id)
 }
 
-func (collection *linkCollectionImpl) checkAndUnlink(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (bool, error) {
+func (collection *linkCollectionImpl) checkAndUnlink(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (bool, error) {
 	changed, err := fieldBucket.CheckAndDeleteListEntry(TypeString, associatedId)
 	if err != nil {
 		return false, err
@@ -271,7 +270,7 @@ func (collection *linkCollectionImpl) checkAndUnlink(tx *bbolt.Tx, fieldBucket *
 	return changed, collection.otherField.RemoveLink(tx, associatedId, id)
 }
 
-func (collection *linkCollectionImpl) unlink(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) error {
+func (collection *linkCollectionImpl) unlink(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) error {
 	if fieldBucket.DeleteListEntry(TypeString, associatedId).Err != nil {
 		return fieldBucket.Err
 	}
@@ -284,7 +283,7 @@ type LinkedSetSymbol struct {
 	EntitySymbol
 }
 
-func (symbol *LinkedSetSymbol) AddCompoundLink(tx *bbolt.Tx, id string, linkIds []string) error {
+func (symbol *LinkedSetSymbol) AddCompoundLink(tx Tx, id string, linkIds []string) error {
 	key, err := EncodeStringSlice(linkIds)
 	if err != nil {
 		return err
@@ -292,7 +291,7 @@ func (symbol *LinkedSetSymbol) AddCompoundLink(tx *bbolt.Tx, id string, linkIds 
 	return symbol.AddLink(tx, []byte(id), key)
 }
 
-func (symbol *LinkedSetSymbol) RemoveCompoundLink(tx *bbolt.Tx, id string, linkIds []string) error {
+func (symbol *LinkedSetSymbol) RemoveCompoundLink(tx Tx, id string, linkIds []string) error {
 	key, err := EncodeStringSlice(linkIds)
 	if err != nil {
 		return err
@@ -300,11 +299,11 @@ func (symbol *LinkedSetSymbol) RemoveCompoundLink(tx *bbolt.Tx, id string, linkI
 	return symbol.RemoveLink(tx, []byte(id), key)
 }
 
-func (symbol *LinkedSetSymbol) AddLinkS(tx *bbolt.Tx, id string, link string) error {
+func (symbol *LinkedSetSymbol) AddLinkS(tx Tx, id string, link string) error {
 	return symbol.AddLink(tx, []byte(id), []byte(link))
 }
 
-func (symbol *LinkedSetSymbol) AddLink(tx *bbolt.Tx, id []byte, link []byte) error {
+func (symbol *LinkedSetSymbol) AddLink(tx Tx, id []byte, link []byte) error {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return NewNotFoundError(symbol.GetStore().GetSingularEntityType(), "id", string(id))
@@ -313,7 +312,7 @@ func (symbol *LinkedSetSymbol) AddLink(tx *bbolt.Tx, id []byte, link []byte) err
 	return fieldBucket.SetListEntry(TypeString, link).Err
 }
 
-func (symbol *LinkedSetSymbol) RemoveLink(tx *bbolt.Tx, id []byte, link []byte) error {
+func (symbol *LinkedSetSymbol) RemoveLink(tx Tx, id []byte, link []byte) error {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		// attempt to unlink something that doesn't exist. nothing to do on fk side
@@ -327,7 +326,7 @@ func (symbol *LinkedSetSymbol) RemoveLink(tx *bbolt.Tx, id []byte, link []byte) 
 	return fieldBucket.DeleteListEntry(TypeString, link).Err
 }
 
-func (symbol *LinkedSetSymbol) IsLinked(tx *bbolt.Tx, id []byte, link []byte) bool {
+func (symbol *LinkedSetSymbol) IsLinked(tx Tx, id []byte, link []byte) bool {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return false

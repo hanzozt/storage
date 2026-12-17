@@ -28,7 +28,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
 )
 
 type TestContext interface {
@@ -92,8 +91,8 @@ func (ctx *BaseTestContext) Cleanup() {
 	}
 
 	if ctx.dbFile != nil {
-		if err := os.Remove(ctx.dbFile.Name()); err != nil {
-			fmt.Printf("error deleting bolt db file: %v", err)
+		if err := os.RemoveAll(ctx.dbFile.Name()); err != nil {
+			fmt.Printf("error deleting db path: %v", err)
 		}
 	}
 }
@@ -139,7 +138,7 @@ func GetStoreForEntity[E boltz.Entity](ctx TestContext, entity E) boltz.EntitySt
 }
 
 func Reload[E boltz.Entity](ctx TestContext, entity E) error {
-	return ctx.GetDb().View(func(tx *bbolt.Tx) error {
+	return ctx.GetDb().View(func(tx boltz.Tx) error {
 		store := GetStoreForEntity(ctx, entity)
 		found, err := store.LoadEntity(tx, entity.GetId(), entity)
 		if !found {
@@ -150,7 +149,7 @@ func Reload[E boltz.Entity](ctx TestContext, entity E) error {
 }
 
 func ValidateDeleted(ctx TestContext, id string, ignorePaths ...string) {
-	err := ctx.GetDb().View(func(tx *bbolt.Tx) error {
+	err := ctx.GetDb().View(func(tx boltz.Tx) error {
 		return boltz.ValidateDeleted(tx, id, ignorePaths...)
 	})
 	ctx.Require().NoError(err)
@@ -196,7 +195,7 @@ func Patch[E boltz.Entity](ctx TestContext, entity E, checker boltz.FieldChecker
 func ValidateBaseline[E boltz.ExtEntity](ctx TestContext, entity E, opts ...cmp.Option) {
 	store := GetStoreForEntity(ctx, entity)
 	var loaded boltz.ExtEntity
-	err := ctx.GetDb().View(func(tx *bbolt.Tx) error {
+	err := ctx.GetDb().View(func(tx boltz.Tx) error {
 		var err error
 		var found bool
 		loaded, found, err = store.FindById(tx, entity.GetId())
@@ -228,7 +227,7 @@ func ValidateUpdated[E boltz.ExtEntity](ctx TestContext, entity E) {
 	loaded := store.GetEntityStrategy().NewEntity()
 
 	var found bool
-	err := ctx.GetDb().View(func(tx *bbolt.Tx) error {
+	err := ctx.GetDb().View(func(tx boltz.Tx) error {
 		var err error
 		found, err = store.LoadEntity(tx, entity.GetId(), loaded)
 		return err
@@ -254,7 +253,7 @@ func ValidateUpdated[E boltz.ExtEntity](ctx TestContext, entity E) {
 
 func (ctx *BaseTestContext) GetRelatedIds(entity boltz.Entity, field string) []string {
 	var result []string
-	err := ctx.GetDb().View(func(tx *bbolt.Tx) error {
+	err := ctx.GetDb().View(func(tx boltz.Tx) error {
 		store := ctx.GetStoreForEntity(entity)
 		result = store.GetRelatedEntitiesIdList(tx, entity.GetId(), field)
 		return nil

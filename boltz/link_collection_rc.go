@@ -19,17 +19,16 @@ package boltz
 import (
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 )
 
 type RefCountedLinkCollection interface {
-	IncrementLinkCount(tx *bbolt.Tx, id []byte, key []byte) (int, error)
-	DecrementLinkCount(tx *bbolt.Tx, id []byte, key []byte) (int, error)
-	GetLinkCount(tx *bbolt.Tx, id []byte, relatedId []byte) *int32
-	GetLinkCounts(tx *bbolt.Tx, id []byte, relatedId []byte) (*int32, *int32)
-	SetLinkCount(tx *bbolt.Tx, id []byte, key []byte, count int) (*int32, *int32, error)
-	EntityDeleted(tx *bbolt.Tx, id string) error
-	IterateLinks(tx *bbolt.Tx, id []byte, forward bool) ast.SeekableSetCursor
+	IncrementLinkCount(tx Tx, id []byte, key []byte) (int, error)
+	DecrementLinkCount(tx Tx, id []byte, key []byte) (int, error)
+	GetLinkCount(tx Tx, id []byte, relatedId []byte) *int32
+	GetLinkCounts(tx Tx, id []byte, relatedId []byte) (*int32, *int32)
+	SetLinkCount(tx Tx, id []byte, key []byte, count int) (*int32, *int32, error)
+	EntityDeleted(tx Tx, id string) error
+	IterateLinks(tx Tx, id []byte, forward bool) ast.SeekableSetCursor
 	GetFieldSymbol() EntitySymbol
 	GetLinkedSymbol() EntitySymbol
 }
@@ -47,7 +46,7 @@ func (collection *rcLinkCollectionImpl) GetLinkedSymbol() EntitySymbol {
 	return collection.otherField
 }
 
-func (collection *rcLinkCollectionImpl) getFieldBucket(tx *bbolt.Tx, id []byte) *TypedBucket {
+func (collection *rcLinkCollectionImpl) getFieldBucket(tx Tx, id []byte) *TypedBucket {
 	entityBucket := collection.field.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return ErrBucket(errors.Errorf("%v not found with id %v", collection.field.GetStore().GetEntityType(), string(id)))
@@ -55,7 +54,7 @@ func (collection *rcLinkCollectionImpl) getFieldBucket(tx *bbolt.Tx, id []byte) 
 	return entityBucket.GetOrCreatePath(collection.field.GetPath()...)
 }
 
-func (collection *rcLinkCollectionImpl) SetLinkCount(tx *bbolt.Tx, id []byte, key []byte, count int) (*int32, *int32, error) {
+func (collection *rcLinkCollectionImpl) SetLinkCount(tx Tx, id []byte, key []byte, count int) (*int32, *int32, error) {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if fieldBucket.HasError() {
 		return nil, nil, fieldBucket.GetError()
@@ -63,7 +62,7 @@ func (collection *rcLinkCollectionImpl) SetLinkCount(tx *bbolt.Tx, id []byte, ke
 	return collection.setLinkCount(tx, fieldBucket, id, key, count)
 }
 
-func (collection *rcLinkCollectionImpl) GetLinkCounts(tx *bbolt.Tx, id []byte, key []byte) (*int32, *int32) {
+func (collection *rcLinkCollectionImpl) GetLinkCounts(tx Tx, id []byte, key []byte) (*int32, *int32) {
 	var sourceVal, targetVal *int32
 	if entityBucket := collection.field.GetStore().GetEntityBucket(tx, id); entityBucket != nil {
 		if fieldBucket := entityBucket.GetPath(collection.field.GetPath()...); fieldBucket != nil {
@@ -80,7 +79,7 @@ func (collection *rcLinkCollectionImpl) GetLinkCounts(tx *bbolt.Tx, id []byte, k
 	return sourceVal, targetVal
 }
 
-func (collection *rcLinkCollectionImpl) IncrementLinkCount(tx *bbolt.Tx, id []byte, key []byte) (int, error) {
+func (collection *rcLinkCollectionImpl) IncrementLinkCount(tx Tx, id []byte, key []byte) (int, error) {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if fieldBucket.HasError() {
 		return 0, fieldBucket.GetError()
@@ -88,7 +87,7 @@ func (collection *rcLinkCollectionImpl) IncrementLinkCount(tx *bbolt.Tx, id []by
 	return collection.incrementLinkCount(tx, fieldBucket, id, key)
 }
 
-func (collection *rcLinkCollectionImpl) DecrementLinkCount(tx *bbolt.Tx, id []byte, key []byte) (int, error) {
+func (collection *rcLinkCollectionImpl) DecrementLinkCount(tx Tx, id []byte, key []byte) (int, error) {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if fieldBucket.HasError() {
 		return 0, fieldBucket.GetError()
@@ -96,7 +95,7 @@ func (collection *rcLinkCollectionImpl) DecrementLinkCount(tx *bbolt.Tx, id []by
 	return collection.decrementLinkCount(tx, fieldBucket, id, key)
 }
 
-func (collection *rcLinkCollectionImpl) GetLinkCount(tx *bbolt.Tx, id []byte, relatedId []byte) *int32 {
+func (collection *rcLinkCollectionImpl) GetLinkCount(tx Tx, id []byte, relatedId []byte) *int32 {
 	fieldBucket := collection.getFieldBucket(tx, id)
 	if fieldBucket.HasError() {
 		return nil
@@ -104,7 +103,7 @@ func (collection *rcLinkCollectionImpl) GetLinkCount(tx *bbolt.Tx, id []byte, re
 	return fieldBucket.GetLinkCount(TypeString, relatedId)
 }
 
-func (collection *rcLinkCollectionImpl) EntityDeleted(tx *bbolt.Tx, id string) error {
+func (collection *rcLinkCollectionImpl) EntityDeleted(tx Tx, id string) error {
 	bId := []byte(id)
 	fieldBucket := collection.getFieldBucket(tx, bId)
 
@@ -122,14 +121,14 @@ func (collection *rcLinkCollectionImpl) EntityDeleted(tx *bbolt.Tx, id string) e
 	return fieldBucket.Err
 }
 
-func (collection *rcLinkCollectionImpl) IterateLinks(tx *bbolt.Tx, id []byte, forward bool) ast.SeekableSetCursor {
+func (collection *rcLinkCollectionImpl) IterateLinks(tx Tx, id []byte, forward bool) ast.SeekableSetCursor {
 	if fieldBucket := collection.getFieldBucket(tx, id); !fieldBucket.HasError() {
 		return fieldBucket.IterateStringListInDirection(forward)
 	}
 	return ast.EmptyCursor
 }
 
-func (collection *rcLinkCollectionImpl) setLinkCount(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte, value int) (*int32, *int32, error) {
+func (collection *rcLinkCollectionImpl) setLinkCount(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte, value int) (*int32, *int32, error) {
 	oldVal, err := fieldBucket.SetLinkCount(TypeString, associatedId, value)
 	if err != nil {
 		return nil, nil, err
@@ -141,7 +140,7 @@ func (collection *rcLinkCollectionImpl) setLinkCount(tx *bbolt.Tx, fieldBucket *
 	return oldVal, otherOldVal, nil
 }
 
-func (collection *rcLinkCollectionImpl) incrementLinkCount(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (int, error) {
+func (collection *rcLinkCollectionImpl) incrementLinkCount(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (int, error) {
 	newVal, err := fieldBucket.IncrementLinkCount(TypeString, associatedId)
 	if err != nil {
 		return 0, err
@@ -159,7 +158,7 @@ func (collection *rcLinkCollectionImpl) incrementLinkCount(tx *bbolt.Tx, fieldBu
 	return newVal, nil
 }
 
-func (collection *rcLinkCollectionImpl) decrementLinkCount(tx *bbolt.Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (int, error) {
+func (collection *rcLinkCollectionImpl) decrementLinkCount(tx Tx, fieldBucket *TypedBucket, id []byte, associatedId []byte) (int, error) {
 	newVal, err := fieldBucket.DecrementLinkCount(TypeString, associatedId)
 	if err != nil {
 		return 0, err
@@ -181,7 +180,7 @@ type RefCountedLinkedSetSymbol struct {
 	EntitySymbol
 }
 
-func (symbol *RefCountedLinkedSetSymbol) setLinkCount(tx *bbolt.Tx, id []byte, link []byte, count int) (*int32, error) {
+func (symbol *RefCountedLinkedSetSymbol) setLinkCount(tx Tx, id []byte, link []byte, count int) (*int32, error) {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return nil, NewNotFoundError(symbol.GetStore().GetSingularEntityType(), "id", string(id))
@@ -190,7 +189,7 @@ func (symbol *RefCountedLinkedSetSymbol) setLinkCount(tx *bbolt.Tx, id []byte, l
 	return fieldBucket.SetLinkCount(TypeString, link, count)
 }
 
-func (symbol *RefCountedLinkedSetSymbol) incrementLinkCount(tx *bbolt.Tx, id []byte, link []byte) (int, error) {
+func (symbol *RefCountedLinkedSetSymbol) incrementLinkCount(tx Tx, id []byte, link []byte) (int, error) {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		return 0, NewNotFoundError(symbol.GetStore().GetSingularEntityType(), "id", string(id))
@@ -199,7 +198,7 @@ func (symbol *RefCountedLinkedSetSymbol) incrementLinkCount(tx *bbolt.Tx, id []b
 	return fieldBucket.IncrementLinkCount(TypeString, link)
 }
 
-func (symbol *RefCountedLinkedSetSymbol) decrementLinkCount(tx *bbolt.Tx, id []byte, link []byte) (int, error) {
+func (symbol *RefCountedLinkedSetSymbol) decrementLinkCount(tx Tx, id []byte, link []byte) (int, error) {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		// attempt to unlink something that doesn't exist. nothing to do on fk side
@@ -213,7 +212,7 @@ func (symbol *RefCountedLinkedSetSymbol) decrementLinkCount(tx *bbolt.Tx, id []b
 	return fieldBucket.DecrementLinkCount(TypeString, link)
 }
 
-func (symbol *RefCountedLinkedSetSymbol) unlink(tx *bbolt.Tx, id []byte, link []byte) error {
+func (symbol *RefCountedLinkedSetSymbol) unlink(tx Tx, id []byte, link []byte) error {
 	entityBucket := symbol.GetStore().GetEntityBucket(tx, id)
 	if entityBucket == nil {
 		// attempt to unlink something that doesn't exist. nothing to do on fk side
