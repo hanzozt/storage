@@ -34,7 +34,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hanzozt/foundation/v2/concurrenz"
 	"github.com/hanzozt/storage/kv"
-	"github.com/luxfi/zapdb"
+	"lux.network/zapdb"
 	"github.com/michaelquigley/pfxlog"
 )
 
@@ -116,7 +116,7 @@ func encodeBucketRef(bucketID uint64) []byte {
 	return out
 }
 
-// ZapDb implements Db backed natively by github.com/luxfi/zapdb.
+// ZapDb implements Db backed natively by lux.network/zapdb.
 // Hierarchical buckets map to fixed-width 8-byte bucket ID prefixes
 // ([0x01][bucketID:8][key]), preserving exact lexicographical key order,
 // arbitrary binary keys, O(1) direct-child prefix scans, and lock-free MVCC

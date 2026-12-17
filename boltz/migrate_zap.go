@@ -22,7 +22,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/luxfi/zapdb"
+	"lux.network/zapdb"
 	"go.etcd.io/bbolt"
 )
 
