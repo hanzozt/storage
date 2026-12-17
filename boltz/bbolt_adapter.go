@@ -150,6 +150,10 @@ func (t *boltTx) Writable() bool {
 	return t.tx.Writable()
 }
 
+func (t *boltTx) ID() int {
+	return t.tx.ID()
+}
+
 func (t *boltTx) Stats() DbStats {
 	if db := t.tx.DB(); db != nil {
 		return DbStats{OpenTxN: db.Stats().OpenTxN}

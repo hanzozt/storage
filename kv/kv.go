@@ -79,5 +79,6 @@ type Tx interface {
 	WriteTo(w io.Writer) (int64, error)
 	CopyFile(path string, mode os.FileMode) error
 	Writable() bool
+	ID() int
 	Stats() Stats
 }

@@ -49,7 +49,10 @@ const (
 	zapDataPrefixLen = 9 // 1 byte prefix + 8 byte big-endian bucket ID
 )
 
-var zapKeyNextBucketID = []byte{zapPrefixMeta, 'b'}
+var (
+	zapKeyNextBucketID = []byte{zapPrefixMeta, 'b'}
+	zapKeyNextTxID     = []byte{zapPrefixMeta, 't'}
+)
 
 // ZapOption customizes ZapDB initialization options.
 type ZapOption func(*zapdb.Options)
@@ -530,6 +533,7 @@ type zapTx struct {
 	db            *ZapDb
 	txn           *zapdb.Txn
 	writable      bool
+	id            int
 	writeGen      uint64
 	nextIDLoaded  bool
 	nextBucketID  uint64
@@ -544,7 +548,23 @@ func newZapTx(db *ZapDb, txn *zapdb.Txn, writable bool) *zapTx {
 		db:            db,
 		txn:           txn,
 		writable:      writable,
+		id:            int(txn.ReadTs()),
 		openIterators: make(map[*zapdb.Iterator]struct{}),
+	}
+	if writable {
+		var nextID uint64
+		if item, err := txn.Get(zapKeyNextTxID); err == nil {
+			if buf, valErr := item.ValueCopy(nil); valErr == nil && len(buf) == 8 {
+				nextID = binary.BigEndian.Uint64(buf)
+			}
+		}
+		if nextID <= txn.ReadTs() {
+			nextID = txn.ReadTs() + 1
+		}
+		t.id = int(nextID)
+		var encoded [8]byte
+		binary.BigEndian.PutUint64(encoded[:], nextID+1)
+		_ = txn.Set(zapKeyNextTxID, encoded[:])
 	}
 	t.root = &zapBucket{tx: t, id: 0}
 	return t
@@ -658,6 +678,10 @@ func (t *zapTx) fireOnCommit() {
 
 func (t *zapTx) Writable() bool {
 	return t.writable
+}
+
+func (t *zapTx) ID() int {
+	return t.id
 }
 
 func (t *zapTx) Stats() DbStats {
