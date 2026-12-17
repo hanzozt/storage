@@ -540,6 +540,10 @@ type zapTx struct {
 	onCommitHooks []func()
 	iterMu        sync.Mutex
 	openIterators map[*zapdb.Iterator]struct{}
+	freeFwdIter   *zapdb.Iterator
+	freeFwdGen    uint64
+	freeRevIter   *zapdb.Iterator
+	freeRevGen    uint64
 	root          *zapBucket
 }
 
@@ -591,8 +595,73 @@ func (t *zapTx) closeIterator(it *zapdb.Iterator) {
 	}
 }
 
+func (t *zapTx) acquireIter(reverse bool) *zapdb.Iterator {
+	var stale *zapdb.Iterator
+	t.iterMu.Lock()
+	if !reverse && t.freeFwdIter != nil {
+		it := t.freeFwdIter
+		gen := t.freeFwdGen
+		t.freeFwdIter = nil
+		if gen == t.writeGen {
+			t.iterMu.Unlock()
+			return it
+		}
+		delete(t.openIterators, it)
+		stale = it
+	} else if reverse && t.freeRevIter != nil {
+		it := t.freeRevIter
+		gen := t.freeRevGen
+		t.freeRevIter = nil
+		if gen == t.writeGen {
+			t.iterMu.Unlock()
+			return it
+		}
+		delete(t.openIterators, it)
+		stale = it
+	}
+	t.iterMu.Unlock()
+
+	if stale != nil {
+		stale.Close()
+	}
+
+	opt := zapdb.DefaultIteratorOptions
+	opt.Reverse = reverse
+	opt.PrefetchValues = false
+	return t.newIterator(opt)
+}
+
+func (t *zapTx) releaseIter(it *zapdb.Iterator, reverse bool, gen uint64) {
+	if it == nil {
+		return
+	}
+	t.iterMu.Lock()
+	if gen == t.writeGen {
+		if !reverse && t.freeFwdIter == nil {
+			t.freeFwdIter = it
+			t.freeFwdGen = gen
+			t.iterMu.Unlock()
+			return
+		}
+		if reverse && t.freeRevIter == nil {
+			t.freeRevIter = it
+			t.freeRevGen = gen
+			t.iterMu.Unlock()
+			return
+		}
+	}
+	_, tracked := t.openIterators[it]
+	delete(t.openIterators, it)
+	t.iterMu.Unlock()
+	if tracked {
+		it.Close()
+	}
+}
+
 func (t *zapTx) closeIterators() {
 	t.iterMu.Lock()
+	t.freeFwdIter = nil
+	t.freeRevIter = nil
 	iters := make([]*zapdb.Iterator, 0, len(t.openIterators))
 	for it := range t.openIterators {
 		iters = append(iters, it)
@@ -870,23 +939,21 @@ func (b *zapBucket) DeleteBucket(key []byte) error {
 		prefix := makeBucketPrefix(curID)
 		var keysToDelete [][]byte
 
-		opt := zapdb.DefaultIteratorOptions
-		opt.Prefix = prefix
-		opt.PrefetchValues = false
-		it := b.tx.newIterator(opt)
-		for it.Rewind(); it.ValidForPrefix(prefix); it.Next() {
+		gen := b.tx.writeGen
+		it := b.tx.acquireIter(false)
+		for it.Seek(prefix); it.ValidForPrefix(prefix); it.Next() {
 			item := it.Item()
 			keysToDelete = append(keysToDelete, item.KeyCopy(nil))
 			raw, valErr := item.ValueCopy(nil)
 			if valErr != nil {
-				b.tx.closeIterator(it)
+				b.tx.releaseIter(it, false, gen)
 				return valErr
 			}
 			if len(raw) == 9 && raw[0] == zapTagBucket {
 				queue = append(queue, binary.BigEndian.Uint64(raw[1:9]))
 			}
 		}
-		b.tx.closeIterator(it)
+		b.tx.releaseIter(it, false, gen)
 
 		for _, delKey := range keysToDelete {
 			if err := b.tx.txn.Delete(delKey); err != nil {
@@ -1016,20 +1083,20 @@ func (c *zapCursor) ensureIter(reverse bool) {
 		return
 	}
 	if c.it != nil {
-		c.tx.closeIterator(c.it)
+		c.tx.releaseIter(c.it, c.reverse, c.writeGen)
 		c.it = nil
 	}
-	opt := zapdb.DefaultIteratorOptions
-	opt.Prefix = c.prefix
-	opt.Reverse = reverse
-	opt.PrefetchValues = false
-	c.it = c.tx.newIterator(opt)
+	c.it = c.tx.acquireIter(reverse)
 	c.reverse = reverse
 	c.writeGen = c.tx.writeGen
 }
 
 func (c *zapCursor) readCurrent() ([]byte, []byte) {
 	if c.it == nil || !c.it.ValidForPrefix(c.prefix) {
+		if c.it != nil {
+			c.tx.releaseIter(c.it, c.reverse, c.writeGen)
+			c.it = nil
+		}
 		c.posKey = nil
 		c.posVal = nil
 		c.posIsBucket = false
@@ -1068,7 +1135,7 @@ func (c *zapCursor) First() ([]byte, []byte) {
 	c.pastEnd = false
 	c.deletedCurrent = false
 	c.ensureIter(false)
-	c.it.Rewind()
+	c.it.Seek(c.prefix)
 	return c.readCurrent()
 }
 
