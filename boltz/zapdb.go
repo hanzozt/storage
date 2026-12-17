@@ -163,6 +163,13 @@ func (self *ZapDb) buildOptions(path string) zapdb.Options {
 func (self *ZapDb) Open(path string) error {
 	opt := self.buildOptions(path)
 	if !opt.InMemory && path != "" {
+		// Replace an empty 0-byte placeholder file (e.g. from os.CreateTemp in tests)
+		// with the ZapDB directory.
+		if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() && info.Size() == 0 {
+			if rmErr := os.Remove(path); rmErr != nil {
+				return fmt.Errorf("unable to remove empty placeholder file [%s] (%w)", path, rmErr)
+			}
+		}
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return fmt.Errorf("unable to create zapdb directory [%s] (%w)", path, err)
 		}

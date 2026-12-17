@@ -156,3 +156,30 @@ func MigrateBoltDbToZap(src *bbolt.DB, zapDir string, opts ...ZapOption) (*Migra
 	stats.Duration = time.Since(start)
 	return stats, nil
 }
+
+// OpenZapOrMigrate opens a native ZapDB database at path. If path is an
+// existing legacy bbolt file, it performs a one-shot migration into a staging
+// ZapDB directory, preserves the original file at "<path>.bolt.bak", and
+// atomically swaps the migrated ZapDB directory into place before opening.
+func OpenZapOrMigrate(path string, rootBucket string, opts ...ZapOption) (*ZapDb, error) {
+	if IsBoltFile(path) {
+		stageDir := path + ".zap.migrating"
+		_ = os.RemoveAll(stageDir)
+		if _, err := MigrateBoltToZap(path, stageDir, opts...); err != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, fmt.Errorf("failed to migrate legacy bbolt db [%s] to zapdb: %w", path, err)
+		}
+		backupPath := path + ".bolt.bak"
+		_ = os.Remove(backupPath)
+		if err := os.Rename(path, backupPath); err != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, fmt.Errorf("failed to back up legacy bbolt db [%s] to [%s]: %w", path, backupPath, err)
+		}
+		if err := os.Rename(stageDir, path); err != nil {
+			// Best-effort restore of original file if swap fails.
+			_ = os.Rename(backupPath, path)
+			return nil, fmt.Errorf("failed to swap migrated zapdb [%s] into [%s]: %w", stageDir, path, err)
+		}
+	}
+	return OpenZap(path, rootBucket, opts...)
+}

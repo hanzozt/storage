@@ -91,8 +91,8 @@ func (ctx *BaseTestContext) Cleanup() {
 	}
 
 	if ctx.dbFile != nil {
-		if err := os.Remove(ctx.dbFile.Name()); err != nil {
-			fmt.Printf("error deleting bolt db file: %v", err)
+		if err := os.RemoveAll(ctx.dbFile.Name()); err != nil {
+			fmt.Printf("error deleting db path: %v", err)
 		}
 	}
 }

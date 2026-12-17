@@ -466,6 +466,37 @@ func TestMigrateBoltToZap(t *testing.T) {
 		req.Equal([]byte("bin-val"), b.Get([]byte{0xFF, 0x00}))
 		return nil
 	}))
+
+	// 5. Verify OpenZapOrMigrate handles in-place migration + 0-byte temp file placeholders.
+	inPlacePath := filepath.Join(t.TempDir(), "inplace.db")
+	origDb, err := Open(inPlacePath, "root")
+	req.NoError(err)
+	req.NoError(origDb.Update(nil, func(ctx MutateContext) error {
+		b := GetOrCreatePath(ctx.Tx(), "root", "kv")
+		b.SetString("hello", "zapdb", nil)
+		return b.GetError()
+	}))
+	req.NoError(origDb.Close())
+	req.True(IsBoltFile(inPlacePath))
+
+	migratedDb, err := OpenZapOrMigrate(inPlacePath, "root")
+	req.NoError(err)
+	defer func() { _ = migratedDb.Close() }()
+	req.False(IsBoltFile(inPlacePath))
+	req.True(IsBoltFile(inPlacePath + ".bolt.bak"))
+	req.NoError(migratedDb.View(func(tx Tx) error {
+		b := Path(tx, "root", "kv")
+		req.NotNil(b)
+		req.Equal("zapdb", *b.GetString("hello"))
+		return nil
+	}))
+
+	placeholder, err := os.CreateTemp(t.TempDir(), "placeholder-*")
+	req.NoError(err)
+	req.NoError(placeholder.Close())
+	phDb, err := OpenZapOrMigrate(placeholder.Name(), "root")
+	req.NoError(err)
+	req.NoError(phDb.Close())
 }
 
 func BenchmarkStorageBackends(b *testing.B) {
