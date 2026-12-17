@@ -18,7 +18,7 @@ package ast
 
 import (
 	"fmt"
-	"go.etcd.io/bbolt"
+	"github.com/hanzozt/storage/kv"
 	"time"
 )
 
@@ -139,7 +139,7 @@ type Symbols interface {
 	OpenSetCursorForQuery(name string, query Query) SetCursor
 }
 
-type SetCursorProvider func(tx *bbolt.Tx, forward bool) SetCursor
+type SetCursorProvider func(tx kv.Tx, forward bool) SetCursor
 
 type SetCursor interface {
 	Next()

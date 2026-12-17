@@ -19,11 +19,10 @@ package boltz
 import (
 	"bytes"
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 type BaseBoltCursor struct {
-	cursor *bbolt.Cursor
+	cursor Cursor
 	key    []byte
 }
 
@@ -35,14 +34,14 @@ func (f *BaseBoltCursor) Current() []byte {
 	return f.key
 }
 
-func NewBoltCursor(cursor *bbolt.Cursor, forward bool) ast.SeekableSetCursor {
+func NewBoltCursor(cursor Cursor, forward bool) ast.SeekableSetCursor {
 	if forward {
 		return NewForwardBoltCursor(cursor)
 	}
 	return NewReverseBoltCursor(cursor)
 }
 
-func NewForwardBoltCursor(cursor *bbolt.Cursor) ast.SeekableSetCursor {
+func NewForwardBoltCursor(cursor Cursor) ast.SeekableSetCursor {
 	result := &ForwardBoltCursor{BaseBoltCursor{
 		cursor: cursor,
 		key:    nil,
@@ -63,7 +62,7 @@ func (f *ForwardBoltCursor) Seek(val []byte) {
 	f.key, _ = f.cursor.Seek(val)
 }
 
-func NewReverseBoltCursor(cursor *bbolt.Cursor) ast.SeekableSetCursor {
+func NewReverseBoltCursor(cursor Cursor) ast.SeekableSetCursor {
 	result := &ReverseBoltCursor{BaseBoltCursor{
 		cursor: cursor,
 		key:    nil,
@@ -87,7 +86,7 @@ func (f *ReverseBoltCursor) Seek(val []byte) {
 	}
 }
 
-func NewTypedForwardBoltCursor(cursor *bbolt.Cursor, fieldType FieldType) ast.SeekableSetCursor {
+func NewTypedForwardBoltCursor(cursor Cursor, fieldType FieldType) ast.SeekableSetCursor {
 	result := &TypedForwardBoltCursor{
 		BaseBoltCursor: BaseBoltCursor{
 			cursor: cursor,
@@ -118,7 +117,7 @@ func (f *TypedForwardBoltCursor) Seek(val []byte) {
 	_, f.key = GetTypeAndValue(key)
 }
 
-func NewTypedReverseBoltCursor(cursor *bbolt.Cursor, fieldType FieldType) ast.SeekableSetCursor {
+func NewTypedReverseBoltCursor(cursor Cursor, fieldType FieldType) ast.SeekableSetCursor {
 	result := &TypedReverseBoltCursor{
 		BaseBoltCursor: BaseBoltCursor{
 			cursor: cursor,

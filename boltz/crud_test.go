@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
 	"math/rand"
 	"sort"
 	"testing"
@@ -71,7 +70,7 @@ func (test *crudTest) init(constraint bool) {
 	stores.location.initializeLinked()
 	stores.manager.initializeLinked()
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		stores.employee.InitializeIndexes(tx, test)
 		stores.location.InitializeIndexes(tx, test)
 		stores.manager.InitializeIndexes(tx, test)
@@ -103,7 +102,7 @@ func TestCursorDeleteNotBuggy(t *testing.T) {
 	test.init(false)
 	defer test.cleanup()
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		bucket, err := tx.CreateBucket([]byte("test-delete"))
 		if err != nil {
 			return err
@@ -119,7 +118,7 @@ func TestCursorDeleteNotBuggy(t *testing.T) {
 	test.NoError(err)
 
 	var vals []string
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("test-delete"))
 		cursor := bucket.Cursor()
 		for key, _ := cursor.First(); key != nil; key, _ = cursor.Next() {
@@ -130,7 +129,7 @@ func TestCursorDeleteNotBuggy(t *testing.T) {
 	test.NoError(err)
 	test.Equal([]string{"a", "b"}, vals)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("test-delete"))
 		cursor := bucket.Cursor()
 		for key, _ := cursor.First(); key != nil; key, _ = cursor.Next() {
@@ -143,7 +142,7 @@ func TestCursorDeleteNotBuggy(t *testing.T) {
 	test.NoError(err)
 
 	vals = nil
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("test-delete"))
 		cursor := bucket.Cursor()
 		for key, _ := cursor.First(); key != nil; key, _ = cursor.Next() {
@@ -161,7 +160,7 @@ func TestCursorDeleteBuggy(t *testing.T) {
 	test.init(false)
 	defer test.cleanup()
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		bucket, err := tx.CreateBucket([]byte("test-delete"))
 		if err != nil {
 			return err
@@ -214,7 +213,7 @@ func TestLinkCollectionImpl_CheckIntegrity(t *testing.T) {
 	employees, locations := test.initStoresForIntegrityChecks()
 
 	badId := uuid.New().String()
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[0].Id))
 		linksBucket := entityBucket.GetPath(test.empStore.locationsCollection.GetFieldSymbol().GetPath()...)
 		badVal := PrependFieldType(TypeString, []byte(badId))
@@ -225,7 +224,7 @@ func TestLinkCollectionImpl_CheckIntegrity(t *testing.T) {
 	expectedMsg := fmt.Sprintf("employee %v references location %v, which doesn't exist", employees[0].Id, badId)
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		entityBucket := test.locStore.GetEntityBucket(tx, []byte(locations[0].Id))
 		linksBucket := entityBucket.GetPath(test.empStore.locationsCollection.GetLinkedSymbol().GetPath()...)
 		linksBucket.DeleteListEntry(TypeString, []byte(employees[0].Id))
@@ -246,7 +245,7 @@ func TestFkIndex_CheckIntegrity(t *testing.T) {
 	employees, _ := test.initStoresForIntegrityChecks()
 
 	badId := uuid.New().String()
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[0].Id))
 		directReportsBucket := entityBucket.GetPath(fieldDirectReports)
 		return directReportsBucket.Put(PrependFieldType(TypeString, []byte(badId)), nil)
@@ -256,7 +255,7 @@ func TestFkIndex_CheckIntegrity(t *testing.T) {
 	expectedMsg := fmt.Sprintf("for fk employees.manager, employee %v references employee %v, which doesn't exist", employees[0].Id, badId)
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[0].Id))
 		directReportsBucket := entityBucket.GetPath(fieldDirectReports)
 		return directReportsBucket.Put(PrependFieldType(TypeString, []byte(employees[0].Id)), nil)
@@ -266,7 +265,7 @@ func TestFkIndex_CheckIntegrity(t *testing.T) {
 	expectedMsg = fmt.Sprintf("for fk employees.manager, employee %v references employee %v, which has non-matching value (nil)", employees[0].Id, employees[0].Id)
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[0].Id))
 		directReportsBucket := entityBucket.GetPath(fieldDirectReports)
 		return directReportsBucket.Delete(PrependFieldType(TypeString, []byte(employees[1].Id)))
@@ -277,7 +276,7 @@ func TestFkIndex_CheckIntegrity(t *testing.T) {
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
 	badId = uuid.New().String()
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[1].Id))
 		entityBucket.SetString(fieldManager, badId, nil)
 		return entityBucket.GetError()
@@ -297,7 +296,7 @@ func TestFkConstraint_CheckIntegrity(t *testing.T) {
 	employees, _ := test.initStoresForIntegrityChecks()
 
 	badId := uuid.New().String()
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[1].Id))
 		entityBucket.SetString(fieldManager, badId, nil)
 		return entityBucket.GetError()
@@ -316,7 +315,7 @@ func TestUniqueIndex_CheckIntegrity(t *testing.T) {
 
 	employees, _ := test.initStoresForIntegrityChecks()
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		idx := test.empStore.indexName.(*uniqueIndex)
 		idxBucket := idx.getIndexBucket(tx)
 		return idxBucket.Put([]byte("jojo"), []byte("somebadid"))
@@ -327,7 +326,7 @@ func TestUniqueIndex_CheckIntegrity(t *testing.T) {
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 	test.Nil(test.readEmployeeNameIndex("jojo"))
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		idx := test.empStore.indexName.(*uniqueIndex)
 		idxBucket := idx.getIndexBucket(tx)
 		return idxBucket.Put([]byte("jojo"), []byte(employees[0].Id))
@@ -340,7 +339,7 @@ func TestUniqueIndex_CheckIntegrity(t *testing.T) {
 	test.NotNil(test.readEmployeeNameIndex(employees[0].Name))
 	test.NotEqual(employees[0].Id, test.readEmployeeNameIndex(employees[0].Name))
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		idx := test.empStore.indexName.(*uniqueIndex)
 		idxBucket := idx.getIndexBucket(tx)
 		return idxBucket.Delete([]byte(employees[0].Name))
@@ -352,7 +351,7 @@ func TestUniqueIndex_CheckIntegrity(t *testing.T) {
 	test.NotNil(test.readEmployeeNameIndex(employees[0].Name))
 	test.NotEqual(employees[0].Id, test.readEmployeeNameIndex(employees[0].Name))
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		idx := test.empStore.indexName.(*uniqueIndex)
 		idxBucket := idx.getIndexBucket(tx)
 
@@ -380,7 +379,7 @@ func TestSetIndex_CheckIntegrity(t *testing.T) {
 	employees[0].RoleAttributes = []string{"foo", "baz"}
 	employees[1].RoleAttributes = []string{"foo", "quux"}
 	employees[2].RoleAttributes = []string{"bar"}
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		if err := test.empStore.Update(ctx, employees[0], nil); err != nil {
 			return err
@@ -393,7 +392,7 @@ func TestSetIndex_CheckIntegrity(t *testing.T) {
 	test.NoError(err)
 	test.requireNoErrors(test.empStore)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		index := test.empStore.indexRoles.(*setIndex)
 		indexBucket := Path(tx, index.indexPath...)
 		return indexBucket.GetOrCreateBucket(string("bash")).SetListEntry(TypeString, []byte("invalid")).GetError()
@@ -403,7 +402,7 @@ func TestSetIndex_CheckIntegrity(t *testing.T) {
 	expectedMsg := "for index on employees.roleAttributes, val bash references id invalid, which doesn't exist"
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		index := test.empStore.indexRoles.(*setIndex)
 		indexBucket := Path(tx, index.indexPath...)
 		return indexBucket.GetOrCreateBucket(string("bash")).GetError()
@@ -413,7 +412,7 @@ func TestSetIndex_CheckIntegrity(t *testing.T) {
 	expectedMsg = "for index on employees.roleAttributes, index value bash has no referenced values"
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		index := test.empStore.indexRoles.(*setIndex)
 		indexBucket := Path(tx, index.indexPath...)
 		return indexBucket.GetOrCreateBucket(string("bash")).SetListEntry(TypeString, []byte(employees[0].Id)).GetError()
@@ -423,7 +422,7 @@ func TestSetIndex_CheckIntegrity(t *testing.T) {
 	expectedMsg = fmt.Sprintf("for index on employees.roleAttributes, val bash references id %v, which doesn't contain the value", employees[0].Id)
 	test.requireIntegrityErrorAndFixResult(test.empStore, expectedMsg, true)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		entityBucket := test.empStore.GetEntityBucket(tx, []byte(employees[3].Id))
 		attrBucket := entityBucket.GetOrCreatePath(fieldRoleAttributes)
 		return attrBucket.SetListEntry(TypeString, []byte("foo")).Err
@@ -449,7 +448,7 @@ func (test *crudTest) initStoresForIntegrityChecks() ([]*Employee, []*Location) 
 		locations = append(locations, &Location{Id: uuid.New().String()})
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		for _, e := range employees {
 			if err := test.empStore.Create(ctx, e); err != nil {
@@ -479,7 +478,7 @@ func (test *crudTest) initStoresForIntegrityChecks() ([]*Employee, []*Location) 
 
 func (test *crudTest) requireNoErrors(store Store) {
 	var validateError error
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		return store.CheckIntegrity(ctx, false, func(err error, fixed bool) {
 			validateError = err
@@ -492,7 +491,7 @@ func (test *crudTest) requireNoErrors(store Store) {
 
 func (test *crudTest) readEmployeeNameIndex(name string) *string {
 	var result *string
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		id := test.empStore.indexName.Read(tx, []byte(name))
 		if id != nil {
 			strVal := string(id)
@@ -506,7 +505,7 @@ func (test *crudTest) readEmployeeNameIndex(name string) *string {
 
 func (test *crudTest) requireIntegrityError(store Store, errMsg string) {
 	var validateError error
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		return store.CheckIntegrity(ctx, false, func(err error, fixed bool) {
 			validateError = err
@@ -522,7 +521,7 @@ func (test *crudTest) requireIntegrityErrorAndFixResult(store Store, errMsg stri
 
 	var validateError error
 	var didFix bool
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		return store.CheckIntegrity(ctx, true, func(err error, fixed bool) {
 			validateError = err
@@ -547,7 +546,7 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 		}
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		return test.empStore.Create(ctx, newEmployee(""))
 	})
@@ -559,7 +558,7 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 	employee4 := newEmployee("Bobbi Bobbisdötter")
 	employee5 := newEmployee("Bob McBobface")
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		test.NoError(test.empStore.Create(ctx, employee1))
 		test.NoError(test.empStore.Create(ctx, employee2))
@@ -572,13 +571,13 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 
 	employee6 := newEmployee("Joe Hill")
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		return test.empStore.Create(ctx, employee6)
 	})
 	test.EqualError(err, "duplicate value 'Joe Hill' in unique index on employees store")
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		test.Equal([]byte(employee1.Id), test.empStore.indexName.Read(tx, []byte("Joe Hill")))
 		test.Equal([]byte(employee2.Id), test.empStore.indexName.Read(tx, []byte("Jane Mountain")))
 		test.Equal([]byte(employee3.Id), test.empStore.indexName.Read(tx, []byte("Bob Bobberson")))
@@ -592,7 +591,7 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 	employee3.Name = "Robert Bobberson"
 	employee5.Name = "Bob MacBobface"
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		test.NoError(test.empStore.Update(ctx, employee1, nil))
 		test.NoError(test.empStore.Update(ctx, employee3, nil))
@@ -601,7 +600,7 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		test.Nil(test.empStore.indexName.Read(tx, []byte("Joe Hill")))
 		test.Equal([]byte(employee1.Id), test.empStore.indexName.Read(tx, []byte("Joseph Hill")))
 
@@ -618,14 +617,14 @@ func (test *crudTest) testUniqueIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := NewTxMutateContext(context.Background(), tx)
 		test.NoError(test.empStore.DeleteWhere(ctx, "true"))
 		return nil
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		test.Nil(test.empStore.indexName.Read(tx, []byte("Joe Hill")))
 		test.Nil(test.empStore.indexName.Read(tx, []byte("Jospeh Hill")))
 		test.Nil(test.empStore.indexName.Read(tx, []byte("Jane Mountain")))
@@ -666,7 +665,7 @@ func (test *crudTest) testSetIndex(t *testing.T) {
 	employee4 := newEmployee("Bobbi Bobbisdötter", "eng", "us-east", "detroit")
 	employee5 := newEmployee("Bob McBobface", "eng", "us-west", "detroit")
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		test.NoError(test.empStore.Create(ctx, employee1))
 		test.NoError(test.empStore.Create(ctx, employee2))
@@ -677,7 +676,7 @@ func (test *crudTest) testSetIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		empIds := test.empStore.getEmployeesWithRoleAttribute(tx, "eng")
 		test.Equal(empIds, test.sortedIdList(employee3, employee4, employee5))
 
@@ -701,7 +700,7 @@ func (test *crudTest) testSetIndex(t *testing.T) {
 	employee3.RoleAttributes = []string{"sales", "us-west", "detroit"}
 	employee5.RoleAttributes = nil
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		test.NoError(test.empStore.Update(ctx, employee1, nil))
 		test.NoError(test.empStore.Update(ctx, employee3, nil))
@@ -710,7 +709,7 @@ func (test *crudTest) testSetIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		empIds := test.empStore.getEmployeesWithRoleAttribute(tx, "eng")
 		test.Equal(empIds, test.sortedIdList(employee1, employee4))
 
@@ -733,14 +732,14 @@ func (test *crudTest) testSetIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		test.NoError(test.empStore.DeleteWhere(ctx, "true"))
 		return nil
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		test.Nil(test.empStore.getEmployeesWithRoleAttribute(tx, "eng"))
 		test.Nil(test.empStore.getEmployeesWithRoleAttribute(tx, "us-east"))
 		test.Nil(test.empStore.getEmployeesWithRoleAttribute(tx, "us-west"))
@@ -775,7 +774,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	employee4 := newEmployee("Bobbi Bobbisdötter", &employee2.Id)
 	employee5 := newEmployee("Bob McBobface", &employee2.Id)
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		test.NoError(test.empStore.Create(ctx, employee1))
 		test.NoError(test.empStore.Create(ctx, employee2))
@@ -786,7 +785,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		empIds := test.empStore.GetRelatedEntitiesIdList(tx, employee1.Id, fieldDirectReports)
 		test.Equal(empIds, test.sortedIdList(employee3))
 
@@ -800,7 +799,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		employee1.ManagerId = &employee2.Id
 		employee3.ManagerId = &employee2.Id
@@ -812,7 +811,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		empIds := test.empStore.GetRelatedEntitiesIdList(tx, employee2.Id, fieldDirectReports)
 		test.Equal(empIds, test.sortedIdList(employee1, employee3, employee4))
 
@@ -825,7 +824,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		return test.empStore.DeleteById(ctx, employee2.Id)
 	})
@@ -835,7 +834,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 
 	test.True(IsReferenceExistsError(err))
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		// Need to delete referencing entities mgr
 		test.NoError(test.empStore.DeleteById(ctx, employee1.Id))
@@ -847,7 +846,7 @@ func (test *crudTest) testFkIndex(t *testing.T) {
 	})
 	test.NoError(err)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		test.NoError(ValidateDeleted(tx, employee1.Id))
 		test.NoError(ValidateDeleted(tx, employee2.Id))
 		test.NoError(ValidateDeleted(tx, employee3.Id))
@@ -879,7 +878,7 @@ func (test *crudTest) testLinkCollection(t *testing.T) {
 		locations = append(locations, &Location{Id: uuid.New().String()})
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		if err := test.empStore.Create(ctx, employee); err != nil {
 			return err
@@ -899,13 +898,13 @@ func (test *crudTest) testLinkCollection(t *testing.T) {
 		for j := 0; j < setSize; j++ {
 			locIds = append(locIds, locations[rand.Intn(len(locations))].Id)
 		}
-		err = test.db.Update(func(tx *bbolt.Tx) error {
+		err = test.db.Update(func(tx Tx) error {
 			return test.empStore.locationsCollection.SetLinks(tx, employee.Id, locIds)
 		})
 		test.NoError(err)
 		keys := toUniqueSortedSlice(locIds)
 		var currentIds []string
-		err = test.db.View(func(tx *bbolt.Tx) error {
+		err = test.db.View(func(tx Tx) error {
 			currentIds = test.empStore.locationsCollection.GetLinks(tx, employee.Id)
 
 			for _, key := range keys {
@@ -942,7 +941,7 @@ func (test *crudTest) testCompositeSymbol(t *testing.T) {
 		locations = append(locations, &Location{Id: uuid.New().String()})
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		ctx := newTestMutateContext(tx)
 		for _, e := range employees {
 			if err := test.empStore.Create(ctx, e); err != nil {
@@ -960,7 +959,7 @@ func (test *crudTest) testCompositeSymbol(t *testing.T) {
 	test.NoError(err)
 
 	for idx, e := range employees {
-		err = test.db.Update(func(tx *bbolt.Tx) error {
+		err = test.db.Update(func(tx Tx) error {
 			if err := test.empStore.locationsCollection.AddLinks(tx, e.Id, locations[idx].Id); err != nil {
 				return err
 			}
@@ -974,7 +973,7 @@ func (test *crudTest) testCompositeSymbol(t *testing.T) {
 		test.NoError(err)
 	}
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		query := fmt.Sprintf(`manager = "%v"`, employees[0].Id)
 		ids, _, err := test.empStore.QueryIds(tx, query)
 		test.NoError(err)
@@ -1098,14 +1097,14 @@ func TestEvents(t *testing.T) {
 		Name: "first",
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		return test.empStore.Create(newTestMutateContext(tx), first)
 	})
 	test.NoError(err)
 	eventChecker.RequireEvent(TestEntityTypeParent, first, EntityCreated)
 	eventChecker.RequireNoEvent()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		first.Name = "first1"
 		return test.empStore.Update(newTestMutateContext(tx), first, nil)
 	})
@@ -1113,7 +1112,7 @@ func TestEvents(t *testing.T) {
 	eventChecker.RequireEvent(TestEntityTypeParent, first, EntityUpdated)
 	eventChecker.RequireNoEvent()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		return test.empStore.DeleteById(newTestMutateContext(tx), first.Id)
 	})
 	test.NoError(err)
@@ -1138,7 +1137,7 @@ func TestParentChildEvents(t *testing.T) {
 		},
 	}
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		return test.mgrStore.Create(newTestMutateContext(tx), mgr)
 	})
 	test.NoError(err)
@@ -1146,7 +1145,7 @@ func TestParentChildEvents(t *testing.T) {
 	eventChecker.RequireEvent(TestEntityTypeChild, mgr, EntityCreated)
 	eventChecker.RequireNoEvent()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		mgr.Name = "mgr1"
 		return test.mgrStore.Update(newTestMutateContext(tx), mgr, nil)
 	})
@@ -1155,7 +1154,7 @@ func TestParentChildEvents(t *testing.T) {
 	eventChecker.RequireEvent(TestEntityTypeChild, mgr, EntityUpdated)
 	eventChecker.RequireNoEvent()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		mgr.Name = "mgr2"
 		return test.empStore.Update(newTestMutateContext(tx), &mgr.Employee, nil)
 	})
@@ -1163,7 +1162,7 @@ func TestParentChildEvents(t *testing.T) {
 	eventChecker.RequireEvent(TestEntityTypeParent, mgr, EntityUpdated)
 	eventChecker.RequireEvent(TestEntityTypeChild, mgr, EntityUpdated)
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		return test.mgrStore.DeleteById(newTestMutateContext(tx), mgr.Id)
 	})
 	test.NoError(err)
@@ -1179,7 +1178,7 @@ func TestParentChildEvents(t *testing.T) {
 		},
 	}
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		return test.mgrStore.Create(newTestMutateContext(tx), mgr)
 	})
 	test.NoError(err)
@@ -1187,7 +1186,7 @@ func TestParentChildEvents(t *testing.T) {
 	eventChecker.RequireEvent(TestEntityTypeChild, mgr, EntityCreated)
 	eventChecker.RequireNoEvent()
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		return test.empStore.DeleteById(newTestMutateContext(tx), mgr.Id)
 	})
 	test.NoError(err)

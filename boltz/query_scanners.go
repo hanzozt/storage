@@ -21,7 +21,6 @@ import (
 
 	"github.com/biogo/store/llrb"
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 type scanner struct {
@@ -56,7 +55,7 @@ type uniqueIndexScanner struct {
 	current   []byte
 }
 
-func newCursorScanner(tx *bbolt.Tx, store Store, cursor ast.SetCursor, query ast.Query) ast.SetCursor {
+func newCursorScanner(tx Tx, store Store, cursor ast.SetCursor, query ast.Query) ast.SetCursor {
 	result := &uniqueIndexScanner{
 		store:     store,
 		forward:   true,
@@ -69,7 +68,7 @@ func newCursorScanner(tx *bbolt.Tx, store Store, cursor ast.SetCursor, query ast
 	return result
 }
 
-func newFilteredCursor(tx *bbolt.Tx, store Store, cursor ast.SeekableSetCursor, filter ast.BoolNode) ast.SeekableSetCursor {
+func newFilteredCursor(tx Tx, store Store, cursor ast.SeekableSetCursor, filter ast.BoolNode) ast.SeekableSetCursor {
 	result := &uniqueIndexScanner{
 		scanner: scanner{
 			targetOffset: 0,
@@ -90,7 +89,7 @@ func newFilteredCursor(tx *bbolt.Tx, store Store, cursor ast.SeekableSetCursor, 
 	return result
 }
 
-func (scanner *uniqueIndexScanner) Scan(tx *bbolt.Tx, query ast.Query) ([]string, int64, error) {
+func (scanner *uniqueIndexScanner) Scan(tx Tx, query ast.Query) ([]string, int64, error) {
 	entityBucket := scanner.store.GetEntitiesBucket(tx)
 	if entityBucket == nil {
 		return nil, 0, nil
@@ -98,7 +97,7 @@ func (scanner *uniqueIndexScanner) Scan(tx *bbolt.Tx, query ast.Query) ([]string
 	return scanner.ScanCursor(tx, entityBucket.OpenCursor, query)
 }
 
-func (scanner *uniqueIndexScanner) ScanCursor(tx *bbolt.Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
+func (scanner *uniqueIndexScanner) ScanCursor(tx Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
 	scanner.setPaging(query)
 	scanner.rowCursor = newRowCursor(scanner.store, tx)
 	scanner.filter = query
@@ -208,7 +207,7 @@ type sortingScanner struct {
 	count  int64
 }
 
-func (scanner *sortingScanner) Scan(tx *bbolt.Tx, query ast.Query) ([]string, int64, error) {
+func (scanner *sortingScanner) Scan(tx Tx, query ast.Query) ([]string, int64, error) {
 	entityBucket := scanner.store.GetEntitiesBucket(tx)
 	if entityBucket == nil {
 		return nil, 0, nil
@@ -216,7 +215,7 @@ func (scanner *sortingScanner) Scan(tx *bbolt.Tx, query ast.Query) ([]string, in
 	return scanner.ScanCursor(tx, entityBucket.OpenCursor, query)
 }
 
-func (scanner *sortingScanner) ScanCursor(tx *bbolt.Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
+func (scanner *sortingScanner) ScanCursor(tx Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
 	scanner.setPaging(query)
 	comparator, err := scanner.store.newRowComparator(query.GetSortFields())
 	if err != nil {

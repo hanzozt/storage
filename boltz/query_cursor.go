@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 var _ ast.Symbols = (*rowCursorImpl)(nil)
@@ -30,10 +29,10 @@ type rowCursorImpl struct {
 	symbolCache map[string]EntitySymbol
 	entity      Store
 	currentRow  []byte
-	tx          *bbolt.Tx
+	tx          Tx
 }
 
-func newRowCursor(entity Store, tx *bbolt.Tx) *rowCursorImpl {
+func newRowCursor(entity Store, tx Tx) *rowCursorImpl {
 	return &rowCursorImpl{
 		symbolCache: map[string]EntitySymbol{},
 		entity:      entity,
@@ -64,7 +63,7 @@ func (rs *rowCursorImpl) CurrentRow() []byte {
 	return rs.currentRow
 }
 
-func (rs *rowCursorImpl) Tx() *bbolt.Tx {
+func (rs *rowCursorImpl) Tx() Tx {
 	return rs.tx
 }
 

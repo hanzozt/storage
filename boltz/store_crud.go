@@ -25,7 +25,6 @@ import (
 	"github.com/hanzozt/foundation/v2/stringz"
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 )
 
 func (store *BaseStore[E]) GetParentStore() Store {
@@ -75,7 +74,7 @@ func (store *BaseStore[E]) defaultEntityValue() E {
 	return result
 }
 
-func (store *BaseStore[E]) LoadEntity(tx *bbolt.Tx, id string, entity E) (bool, error) {
+func (store *BaseStore[E]) LoadEntity(tx Tx, id string, entity E) (bool, error) {
 	bucket := store.getEntityBucketForLoad(tx, id)
 	if bucket == nil {
 		return false, nil
@@ -89,7 +88,7 @@ func (store *BaseStore[E]) LoadEntity(tx *bbolt.Tx, id string, entity E) (bool, 
 	return true, nil
 }
 
-func (store *BaseStore[E]) FindById(tx *bbolt.Tx, id string) (E, bool, error) {
+func (store *BaseStore[E]) FindById(tx Tx, id string) (E, bool, error) {
 	bucket := store.getEntityBucketForLoad(tx, id)
 	if bucket == nil {
 		return store.defaultEntityValue(), false, nil
@@ -104,7 +103,7 @@ func (store *BaseStore[E]) FindById(tx *bbolt.Tx, id string) (E, bool, error) {
 	return entity, true, nil
 }
 
-func (store *BaseStore[E]) LoadById(tx *bbolt.Tx, id string) (E, error) {
+func (store *BaseStore[E]) LoadById(tx Tx, id string) (E, error) {
 	bucket := store.getEntityBucketForLoad(tx, id)
 	if bucket == nil {
 		return *new(E), NewNotFoundError(store.GetEntityType(), "id", id)
@@ -119,7 +118,7 @@ func (store *BaseStore[E]) LoadById(tx *bbolt.Tx, id string) (E, error) {
 	return entity, nil
 }
 
-func (store *BaseStore[E]) getEntityBucketForLoad(tx *bbolt.Tx, id string) *TypedBucket {
+func (store *BaseStore[E]) getEntityBucketForLoad(tx Tx, id string) *TypedBucket {
 	bucket := store.GetEntityBucket(tx, []byte(id))
 	if bucket == nil {
 		if store.IsExtended() {
@@ -314,7 +313,7 @@ func (store *BaseStore[E]) Update(ctx MutateContext, entity E, checker FieldChec
 	return bucket.Err
 }
 
-func (store *BaseStore[E]) GetRelatedEntitiesIdList(tx *bbolt.Tx, id string, field string) []string {
+func (store *BaseStore[E]) GetRelatedEntitiesIdList(tx Tx, id string, field string) []string {
 	bucket := store.GetEntityBucket(tx, []byte(id))
 	if bucket == nil {
 		return nil
@@ -322,7 +321,7 @@ func (store *BaseStore[E]) GetRelatedEntitiesIdList(tx *bbolt.Tx, id string, fie
 	return bucket.GetStringList(field)
 }
 
-func (store *BaseStore[E]) GetRelatedEntitiesCursor(tx *bbolt.Tx, id string, field string, forward bool) ast.SetCursor {
+func (store *BaseStore[E]) GetRelatedEntitiesCursor(tx Tx, id string, field string, forward bool) ast.SetCursor {
 	bucket := store.GetEntityBucket(tx, []byte(id))
 	if bucket == nil {
 		return ast.NewEmptyCursor()
@@ -334,7 +333,7 @@ func (store *BaseStore[E]) GetRelatedEntitiesCursor(tx *bbolt.Tx, id string, fie
 	return listBucket.OpenTypedCursor(tx, forward)
 }
 
-func (store *BaseStore[E]) IsEntityRelated(tx *bbolt.Tx, id string, field string, relatedEntityId string) bool {
+func (store *BaseStore[E]) IsEntityRelated(tx Tx, id string, field string, relatedEntityId string) bool {
 	bucket := store.GetEntityBucket(tx, []byte(id))
 	if bucket == nil {
 		return false
@@ -351,11 +350,11 @@ func (store *BaseStore[E]) IsChildStore() bool {
 	return store.parent != nil
 }
 
-func (store *BaseStore[E]) IsEntityPresent(tx *bbolt.Tx, id string) bool {
+func (store *BaseStore[E]) IsEntityPresent(tx Tx, id string) bool {
 	return nil != store.GetEntityBucket(tx, []byte(id))
 }
 
-func (store *BaseStore[E]) cleanupLinks(tx *bbolt.Tx, id string, holder errorz.ErrorHolder) {
+func (store *BaseStore[E]) cleanupLinks(tx Tx, id string, holder errorz.ErrorHolder) {
 	// cascade delete n-n links
 	for _, val := range store.links {
 		if !holder.HasError() {
@@ -465,7 +464,7 @@ func (store *BaseStore[E]) DeleteWhere(ctx MutateContext, query string) error {
 	return nil
 }
 
-func (*BaseStore[E]) FindMatching(tx *bbolt.Tx, readIndex SetReadIndex, values []string) []string {
+func (*BaseStore[E]) FindMatching(tx Tx, readIndex SetReadIndex, values []string) []string {
 	if len(values) == 0 {
 		return nil
 	}
@@ -489,7 +488,7 @@ func (*BaseStore[E]) FindMatching(tx *bbolt.Tx, readIndex SetReadIndex, values [
 	return result
 }
 
-func (*BaseStore[E]) FindMatchingAnyOf(tx *bbolt.Tx, readIndex SetReadIndex, values []string) []string {
+func (*BaseStore[E]) FindMatchingAnyOf(tx Tx, readIndex SetReadIndex, values []string) []string {
 	if len(values) == 0 {
 		return nil
 	}
@@ -522,12 +521,12 @@ func (*BaseStore[E]) IteratorMatchingAllOf(readIndex SetReadIndex, values []stri
 	}
 
 	if len(values) == 1 {
-		return func(tx *bbolt.Tx, forward bool) ast.SetCursor {
+		return func(tx Tx, forward bool) ast.SetCursor {
 			return readIndex.OpenValueCursor(tx, []byte(values[0]), forward)
 		}
 	}
 
-	return func(tx *bbolt.Tx, forward bool) ast.SetCursor {
+	return func(tx Tx, forward bool) ast.SetCursor {
 		cursor := readIndex.OpenValueCursor(tx, []byte(values[0]), forward)
 		return ast.NewFilteredCursor(cursor, func(val []byte) bool {
 			currentRowValues := readIndex.GetSymbol().EvalStringList(tx, val)
@@ -542,12 +541,12 @@ func (*BaseStore[E]) IteratorMatchingAnyOf(readIndex SetReadIndex, values []stri
 	}
 
 	if len(values) == 1 {
-		return func(tx *bbolt.Tx, forward bool) ast.SetCursor {
+		return func(tx Tx, forward bool) ast.SetCursor {
 			return readIndex.OpenValueCursor(tx, []byte(values[0]), forward)
 		}
 	}
 
-	return func(tx *bbolt.Tx, forward bool) ast.SetCursor {
+	return func(tx Tx, forward bool) ast.SetCursor {
 		set := ast.NewTreeSet(forward)
 		for _, role := range values {
 			readIndex.Read(tx, []byte(role), func(val []byte) {

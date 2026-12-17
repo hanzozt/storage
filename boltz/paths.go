@@ -20,11 +20,10 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 	"strings"
 )
 
-func Path(tx *bbolt.Tx, path ...string) *TypedBucket {
+func Path(tx Tx, path ...string) *TypedBucket {
 	if len(path) == 0 {
 		return nil
 	}
@@ -36,7 +35,7 @@ func Path(tx *bbolt.Tx, path ...string) *TypedBucket {
 	return typeBucket.GetPath(path[1:]...)
 }
 
-func GetOrCreatePath(tx *bbolt.Tx, path ...string) *TypedBucket {
+func GetOrCreatePath(tx Tx, path ...string) *TypedBucket {
 	if len(path) == 0 {
 		return ErrBucket(errors.New("No path provided"))
 	}
@@ -54,7 +53,7 @@ func GetOrCreatePath(tx *bbolt.Tx, path ...string) *TypedBucket {
 }
 
 type BoltVisitor interface {
-	VisitBucket(path string, key []byte, bucket *bbolt.Bucket) bool
+	VisitBucket(path string, key []byte, bucket Bucket) bool
 	VisitKeyValue(path string, key, value []byte) bool
 }
 
@@ -66,7 +65,7 @@ type boltTraverseEntry struct {
 type loggingTraverseVisitor struct {
 }
 
-func (visitor loggingTraverseVisitor) VisitBucket(path string, key []byte, _ *bbolt.Bucket) bool {
+func (visitor loggingTraverseVisitor) VisitBucket(path string, key []byte, _ Bucket) bool {
 	fmt.Printf("%v/%v\n", path, string(key))
 	return true
 }
@@ -82,11 +81,11 @@ func (visitor loggingTraverseVisitor) VisitKeyValue(path string, key, value []by
 	return true
 }
 
-func DumpBoltDb(tx *bbolt.Tx) {
+func DumpBoltDb(tx Tx) {
 	Traverse(tx, "", loggingTraverseVisitor{})
 }
 
-func DumpBucket(tx *bbolt.Tx, path ...string) {
+func DumpBucket(tx Tx, path ...string) {
 	bucket := Path(tx, path...)
 	if bucket != nil {
 		Traverse(bucket.Bucket, "/"+strings.Join(path, "/"), loggingTraverseVisitor{})
@@ -94,8 +93,8 @@ func DumpBucket(tx *bbolt.Tx, path ...string) {
 }
 
 type Traversable interface {
-	Cursor() *bbolt.Cursor
-	Bucket(key []byte) *bbolt.Bucket
+	Cursor() Cursor
+	Bucket(key []byte) Bucket
 }
 
 func Traverse(traversable Traversable, basePath string, visitor BoltVisitor) {
@@ -131,7 +130,7 @@ func Traverse(traversable Traversable, basePath string, visitor BoltVisitor) {
 	}
 }
 
-func ValidateDeleted(tx *bbolt.Tx, id string, ignorePaths ...string) error {
+func ValidateDeleted(tx Tx, id string, ignorePaths ...string) error {
 	visitor := &deletedIdScanner{
 		key:         []byte(id),
 		fieldAndKey: PrependFieldType(TypeString, []byte(id)),
@@ -148,7 +147,7 @@ type deletedIdScanner struct {
 	ignorePaths []string
 }
 
-func (visitor *deletedIdScanner) VisitBucket(path string, key []byte, _ *bbolt.Bucket) bool {
+func (visitor *deletedIdScanner) VisitBucket(path string, key []byte, _ Bucket) bool {
 	if bytes.Equal(visitor.key, key) {
 		visitor.err = errors.Errorf("found id %v as key under path %v", string(visitor.key), path)
 		return false

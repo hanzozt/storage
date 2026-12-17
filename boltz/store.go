@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"github.com/hanzozt/foundation/v2/concurrenz"
-	"go.etcd.io/bbolt"
 )
 
 type StoreDefinition[E Entity] struct {
@@ -251,21 +250,21 @@ func (store *BaseStore[E]) GetEntityType() string {
 	return store.entityType
 }
 
-func (store *BaseStore[E]) GetEntitiesBucket(tx *bbolt.Tx) *TypedBucket {
+func (store *BaseStore[E]) GetEntitiesBucket(tx Tx) *TypedBucket {
 	if store.parent == nil {
 		return Path(tx, store.entityPath...)
 	}
 	return store.parent.GetEntitiesBucket(tx)
 }
 
-func (store *BaseStore[E]) getOrCreateEntitiesBucket(tx *bbolt.Tx) *TypedBucket {
+func (store *BaseStore[E]) getOrCreateEntitiesBucket(tx Tx) *TypedBucket {
 	if store.parent == nil {
 		return GetOrCreatePath(tx, store.entityPath...)
 	}
 	return store.parent.getOrCreateEntitiesBucket(tx)
 }
 
-func (store *BaseStore[E]) GetEntityBucket(tx *bbolt.Tx, id []byte) *TypedBucket {
+func (store *BaseStore[E]) GetEntityBucket(tx Tx, id []byte) *TypedBucket {
 	baseBucket := store.GetEntitiesBucket(tx)
 	entityBucket := baseBucket.GetBucket(string(id))
 
@@ -279,7 +278,7 @@ func (store *BaseStore[E]) GetEntityBucket(tx *bbolt.Tx, id []byte) *TypedBucket
 	return entityBucket.GetPath(store.entityPath...)
 }
 
-func (store *BaseStore[E]) getOrCreateEntityBucket(tx *bbolt.Tx, id []byte) *TypedBucket {
+func (store *BaseStore[E]) getOrCreateEntityBucket(tx Tx, id []byte) *TypedBucket {
 	entityBaseBucket := store.getOrCreateEntitiesBucket(tx)
 	entityBucket := entityBaseBucket.GetOrCreateBucket(string(id))
 	if store.parent == nil {

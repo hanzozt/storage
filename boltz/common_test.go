@@ -19,33 +19,67 @@ package boltz
 import (
 	"context"
 	"fmt"
-	"github.com/hanzozt/foundation/v2/errorz"
-	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
 	"os"
 	"testing"
+
+	"github.com/hanzozt/foundation/v2/errorz"
+	"github.com/stretchr/testify/require"
 )
+
+type testDbHandle struct {
+	inner Db
+}
+
+func (h *testDbHandle) Update(fn func(tx Tx) error) error {
+	return h.inner.Update(nil, func(ctx MutateContext) error {
+		return fn(ctx.Tx())
+	})
+}
+
+func (h *testDbHandle) View(fn func(tx Tx) error) error {
+	return h.inner.View(fn)
+}
+
+func (h *testDbHandle) Close() error {
+	return h.inner.Close()
+}
 
 type dbTest struct {
 	errorz.ErrorHolderImpl
 	*require.Assertions
 	dbFile *os.File
-	db     *bbolt.DB
+	dbDir  string
+	db     *testDbHandle
+	useZap bool
 }
 
 func (test *dbTest) init() {
+	if test.useZap {
+		test.initZap()
+		return
+	}
 	var err error
 	test.dbFile, err = os.CreateTemp("", "query-bolt-test-db")
 	test.NoError(err)
 	test.NoError(test.dbFile.Close())
-	test.db, err = bbolt.Open(test.dbFile.Name(), 0, bbolt.DefaultOptions)
+	db, err := Open(test.dbFile.Name(), "root")
 	test.NoError(err)
+	test.db = &testDbHandle{inner: db}
+}
+
+func (test *dbTest) initZap() {
+	var err error
+	test.dbDir, err = os.MkdirTemp("", "query-zap-test-db")
+	test.NoError(err)
+	db, err := OpenZap(test.dbDir, "root")
+	test.NoError(err)
+	test.db = &testDbHandle{inner: db}
 }
 
 func (test *dbTest) cleanup() {
 	if test.db != nil {
 		if err := test.db.Close(); err != nil {
-			fmt.Printf("error closing bolt db: %v", err)
+			fmt.Printf("error closing db: %v", err)
 		}
 	}
 
@@ -54,12 +88,18 @@ func (test *dbTest) cleanup() {
 			fmt.Printf("error deleting bolt db file: %v", err)
 		}
 	}
+
+	if test.dbDir != "" {
+		if err := os.RemoveAll(test.dbDir); err != nil {
+			fmt.Printf("error deleting zap db dir: %v", err)
+		}
+	}
 }
 
 func (test *dbTest) switchTestContext(t *testing.T) {
 	test.Assertions = require.New(t)
 }
 
-func newTestMutateContext(tx *bbolt.Tx) MutateContext {
+func newTestMutateContext(tx Tx) MutateContext {
 	return NewTxMutateContext(context.Background(), tx)
 }

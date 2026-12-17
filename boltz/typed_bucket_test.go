@@ -18,50 +18,19 @@ package boltz
 
 import (
 	"encoding/json"
-	"fmt"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
-	"github.com/hanzozt/foundation/v2/errorz"
 	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
-	"os"
 	"testing"
 )
 
 type bucketTest struct {
-	errorz.ErrorHolderImpl
-	*require.Assertions
-	dbFile *os.File
-	db     *bbolt.DB
-}
-
-func (test *bucketTest) init() {
-	var err error
-	test.dbFile, err = os.CreateTemp("", "typed-bucket-test-db")
-	test.NoError(err)
-	test.NoError(test.dbFile.Close())
-	test.db, err = bbolt.Open(test.dbFile.Name(), 0, bbolt.DefaultOptions)
-	test.NoError(err)
-}
-
-func (test *bucketTest) cleanup() {
-	if test.db != nil {
-		if err := test.db.Close(); err != nil {
-			fmt.Printf("error closing bolt db: %v", err)
-		}
-	}
-
-	if test.dbFile != nil {
-		if err := os.Remove(test.dbFile.Name()); err != nil {
-			fmt.Printf("error deleting bolt db file: %v", err)
-		}
-	}
+	dbTest
 }
 
 func TestTypedBuckets(t *testing.T) {
-	test := &bucketTest{
-		Assertions: require.New(t),
-	}
+	test := &bucketTest{}
+	test.Assertions = require.New(t)
 	test.init()
 	defer test.cleanup()
 
@@ -108,7 +77,7 @@ func (test *bucketTest) testMaps(t *testing.T) {
 	test.NoError(err)
 
 	id := uuid.New().String()
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		basepath := GetOrCreatePath(tx, id)
 		basepath.PutMap("test-map", testMap, nil, true)
 		return basepath.GetError()
@@ -117,7 +86,7 @@ func (test *bucketTest) testMaps(t *testing.T) {
 
 	var testMapRead map[string]interface{}
 
-	err = test.db.Update(func(tx *bbolt.Tx) error {
+	err = test.db.Update(func(tx Tx) error {
 		basepath := GetOrCreatePath(tx, id)
 		testMapRead = basepath.GetMap("test-map")
 		return basepath.GetError()

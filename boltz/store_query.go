@@ -22,7 +22,6 @@ import (
 
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
-	"go.etcd.io/bbolt"
 )
 
 func (store *BaseStore[E]) MakeSymbolPublic(symbol string) {
@@ -163,7 +162,7 @@ func (store *BaseStore[E]) createCompositeEntitySymbol(name string, first linked
 			symbolType: rest.GetType(),
 			chain:      iterable,
 			cursor:     nil,
-			cursorLastF: func(tx *bbolt.Tx, key []byte) (fieldType FieldType, bytes []byte) {
+			cursorLastF: func(tx Tx, key []byte) (fieldType FieldType, bytes []byte) {
 				return GetTypeAndValue(key)
 			},
 		}
@@ -365,7 +364,7 @@ func (store *BaseStore[E]) newRowComparator(sort []ast.SortField) (RowComparator
 	return &rowComparatorImpl{symbols: symbolsComparators}, nil
 }
 
-func (store *BaseStore[E]) QueryIds(tx *bbolt.Tx, queryString string) ([]string, int64, error) {
+func (store *BaseStore[E]) QueryIds(tx Tx, queryString string) ([]string, int64, error) {
 	query, err := ast.Parse(store, queryString)
 	if err != nil {
 		return nil, 0, err
@@ -373,12 +372,12 @@ func (store *BaseStore[E]) QueryIds(tx *bbolt.Tx, queryString string) ([]string,
 	return store.QueryIdsC(tx, query)
 }
 
-func (store *BaseStore[E]) QueryIdsC(tx *bbolt.Tx, query ast.Query) ([]string, int64, error) {
+func (store *BaseStore[E]) QueryIdsC(tx Tx, query ast.Query) ([]string, int64, error) {
 	scanner := store.NewScanner(query.GetSortFields())
 	return scanner.Scan(tx, query)
 }
 
-func (store *BaseStore[E]) IterateIds(tx *bbolt.Tx, filter ast.BoolNode) ast.SeekableSetCursor {
+func (store *BaseStore[E]) IterateIds(tx Tx, filter ast.BoolNode) ast.SeekableSetCursor {
 	entitiesBucket := store.GetEntitiesBucket(tx)
 	if entitiesBucket == nil {
 		return ast.EmptyCursor
@@ -387,7 +386,7 @@ func (store *BaseStore[E]) IterateIds(tx *bbolt.Tx, filter ast.BoolNode) ast.See
 	return cursor
 }
 
-func (store *BaseStore[E]) IterateValidIds(tx *bbolt.Tx, filter ast.BoolNode) ast.SeekableSetCursor {
+func (store *BaseStore[E]) IterateValidIds(tx Tx, filter ast.BoolNode) ast.SeekableSetCursor {
 	result := store.IterateIds(tx, filter)
 	if store.isExtended {
 		validIdsCursor := &ValidIdsCursors{
@@ -403,13 +402,13 @@ func (store *BaseStore[E]) IterateValidIds(tx *bbolt.Tx, filter ast.BoolNode) as
 	return result
 }
 
-func (store *BaseStore[E]) QueryWithCursorC(tx *bbolt.Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
+func (store *BaseStore[E]) QueryWithCursorC(tx Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error) {
 	scanner := store.NewScanner(query.GetSortFields())
 	return scanner.ScanCursor(tx, cursorProvider, query)
 }
 
 type ValidIdsCursors struct {
-	tx      *bbolt.Tx
+	tx      Tx
 	store   Store
 	wrapped ast.SeekableSetCursor
 }

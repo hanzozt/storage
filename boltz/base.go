@@ -19,7 +19,6 @@ package boltz
 import (
 	"github.com/hanzozt/foundation/v2/errorz"
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 	"reflect"
 	"time"
 )
@@ -74,8 +73,8 @@ type Checkable interface {
 // from parent to child or vice-versa, and are thus happening through the interface, rather than directly
 // from a store to itself.
 type storeInternal interface {
-	getOrCreateEntitiesBucket(tx *bbolt.Tx) *TypedBucket
-	getOrCreateEntityBucket(tx *bbolt.Tx, id []byte) *TypedBucket
+	getOrCreateEntitiesBucket(tx Tx) *TypedBucket
+	getOrCreateEntityBucket(tx Tx, id []byte) *TypedBucket
 
 	newRowComparator(sort []ast.SortField) (RowComparator, error)
 	addSymbol(name string, public bool, symbol EntitySymbol) EntitySymbol
@@ -114,10 +113,10 @@ type Store interface {
 	GetEntityType() string
 	GetSingularEntityType() string
 	GetRootPath() []string
-	GetEntitiesBucket(tx *bbolt.Tx) *TypedBucket
-	GetEntityBucket(tx *bbolt.Tx, id []byte) *TypedBucket
+	GetEntitiesBucket(tx Tx) *TypedBucket
+	GetEntityBucket(tx Tx, id []byte) *TypedBucket
 	IsChildStore() bool
-	IsEntityPresent(tx *bbolt.Tx, id string) bool
+	IsEntityPresent(tx Tx, id string) bool
 	IsExtended() bool
 
 	GetSymbol(name string) EntitySymbol
@@ -125,27 +124,27 @@ type Store interface {
 	GetPublicSymbols() []string
 	IsPublicSymbol(symbol string) bool
 
-	FindMatching(tx *bbolt.Tx, readIndex SetReadIndex, values []string) []string
+	FindMatching(tx Tx, readIndex SetReadIndex, values []string) []string
 
 	GetLinkCollection(name string) LinkCollection
 	GetRefCountedLinkCollection(name string) RefCountedLinkCollection
 
-	GetRelatedEntitiesIdList(tx *bbolt.Tx, id string, field string) []string
-	GetRelatedEntitiesCursor(tx *bbolt.Tx, id string, field string, forward bool) ast.SetCursor
-	IsEntityRelated(tx *bbolt.Tx, id string, field string, relatedEntityId string) bool
+	GetRelatedEntitiesIdList(tx Tx, id string, field string) []string
+	GetRelatedEntitiesCursor(tx Tx, id string, field string, forward bool) ast.SetCursor
+	IsEntityRelated(tx Tx, id string, field string, relatedEntityId string) bool
 
 	// QueryIds compiles the query and runs it against the store
-	QueryIds(tx *bbolt.Tx, query string) ([]string, int64, error)
+	QueryIds(tx Tx, query string) ([]string, int64, error)
 
 	// QueryIdsC executes a compile query against the store
-	QueryIdsC(tx *bbolt.Tx, query ast.Query) ([]string, int64, error)
+	QueryIdsC(tx Tx, query ast.Query) ([]string, int64, error)
 
-	QueryWithCursorC(tx *bbolt.Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error)
+	QueryWithCursorC(tx Tx, cursorProvider ast.SetCursorProvider, query ast.Query) ([]string, int64, error)
 
-	IterateIds(tx *bbolt.Tx, filter ast.BoolNode) ast.SeekableSetCursor
+	IterateIds(tx Tx, filter ast.BoolNode) ast.SeekableSetCursor
 
 	// IterateValidIds skips non-present entities in extended stores
-	IterateValidIds(tx *bbolt.Tx, filter ast.BoolNode) ast.SeekableSetCursor
+	IterateValidIds(tx Tx, filter ast.BoolNode) ast.SeekableSetCursor
 
 	GetParentStore() Store
 	GrantSymbols(child ConfigurableStore)
@@ -218,12 +217,12 @@ type EntityStore[E Entity] interface {
 
 	// FindById returns the entity for the given Id and true if the eneity exists. If the entity
 	// doesn't exist it returns the default value (usually nil) and a false
-	FindById(tx *bbolt.Tx, id string) (E, bool, error)
+	FindById(tx Tx, id string) (E, bool, error)
 
 	// LoadById return the entity for the given Id if it exists, otherwise it returns nil and a
 	// RecordNotFoundError
-	LoadById(tx *bbolt.Tx, id string) (E, error)
-	LoadEntity(tx *bbolt.Tx, id string, entity E) (bool, error)
+	LoadById(tx Tx, id string) (E, error)
+	LoadEntity(tx Tx, id string, entity E) (bool, error)
 
 	GetEntityStrategy() EntityStrategy[E]
 	AddEntityConstraint(constraint EntityConstraint[E])

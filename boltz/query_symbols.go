@@ -18,7 +18,6 @@ package boltz
 
 import (
 	"github.com/hanzozt/storage/ast"
-	"go.etcd.io/bbolt"
 )
 
 var _ EntitySymbol = (*entitySymbol)(nil)
@@ -79,7 +78,7 @@ func (symbol *entitySymbol) GetType() ast.NodeType {
 	return symbol.symbolType
 }
 
-func (symbol *entitySymbol) Eval(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+func (symbol *entitySymbol) Eval(tx Tx, rowId []byte) (FieldType, []byte) {
 	entityBucket := symbol.getBucketF(symbol.store.GetEntityBucket(tx, rowId))
 	if entityBucket == nil {
 		return TypeNil, nil
@@ -141,7 +140,7 @@ func (symbol *entityIdSymbol) GetType() ast.NodeType {
 	return symbol.symbolType
 }
 
-func (symbol *entityIdSymbol) Eval(_ *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+func (symbol *entityIdSymbol) Eval(_ Tx, rowId []byte) (FieldType, []byte) {
 	return TypeString, rowId
 }
 
@@ -155,7 +154,7 @@ func (symbol *entitySetSymbolImpl) GetRuntimeSymbol() RuntimeEntitySetSymbol {
 	}
 }
 
-func (symbol *entitySetSymbolImpl) openBoltCursor(tx *bbolt.Tx, key []byte) *bbolt.Cursor {
+func (symbol *entitySetSymbolImpl) openBoltCursor(tx Tx, key []byte) Cursor {
 	bucket := symbol.getBucketF(symbol.store.GetEntityBucket(tx, key))
 	if bucket != nil {
 		bucket = bucket.GetBucket(symbol.key)
@@ -166,7 +165,7 @@ func (symbol *entitySetSymbolImpl) openBoltCursor(tx *bbolt.Tx, key []byte) *bbo
 	return nil
 }
 
-func (symbol *entitySetSymbolImpl) EvalStringList(tx *bbolt.Tx, key []byte) []string {
+func (symbol *entitySetSymbolImpl) EvalStringList(tx Tx, key []byte) []string {
 	bucket := symbol.getBucketF(symbol.store.GetEntityBucket(tx, key))
 	if bucket == nil {
 		return nil
@@ -174,7 +173,7 @@ func (symbol *entitySetSymbolImpl) EvalStringList(tx *bbolt.Tx, key []byte) []st
 	return bucket.GetStringList(symbol.key)
 }
 
-func (symbol *entitySetSymbolImpl) Map(tx *bbolt.Tx, key []byte, f func(ctx *MapContext)) error {
+func (symbol *entitySetSymbolImpl) Map(tx Tx, key []byte, f func(ctx *MapContext)) error {
 	bucket := symbol.getBucketF(symbol.store.GetEntityBucket(tx, key))
 	if bucket == nil {
 		return nil
@@ -236,13 +235,13 @@ func (symbol *entitySetSymbolImpl) IsSet() bool {
 	return true
 }
 
-func (symbol *entitySetSymbolImpl) Eval(_ *bbolt.Tx, _ []byte) (FieldType, []byte) {
+func (symbol *entitySetSymbolImpl) Eval(_ Tx, _ []byte) (FieldType, []byte) {
 	return 0, nil
 }
 
 type fkSetQueryPath struct {
 	index  int
-	cursor *bbolt.Cursor
+	cursor Cursor
 	next   []byte
 }
 
@@ -260,7 +259,7 @@ func (elem *fkSetQueryPath) Index() int {
 
 type entitySetSymbolRuntime struct {
 	*entitySetSymbolImpl
-	cursor *bbolt.Cursor
+	cursor Cursor
 	value  []byte
 }
 
@@ -292,7 +291,7 @@ func (symbol *entitySetSymbolRuntime) IsValid() bool {
 	return symbol.value != nil
 }
 
-func (symbol *entitySetSymbolRuntime) OpenCursor(tx *bbolt.Tx, rowId []byte) ast.SetCursor {
+func (symbol *entitySetSymbolRuntime) OpenCursor(tx Tx, rowId []byte) ast.SetCursor {
 	symbol.cursor = symbol.openBoltCursor(tx, rowId)
 	if symbol.cursor != nil {
 		symbol.value, _ = symbol.cursor.First()
@@ -302,7 +301,7 @@ func (symbol *entitySetSymbolRuntime) OpenCursor(tx *bbolt.Tx, rowId []byte) ast
 	return symbol
 }
 
-func (symbol *entitySetSymbolRuntime) Eval(_ *bbolt.Tx, _ []byte) (FieldType, []byte) {
+func (symbol *entitySetSymbolRuntime) Eval(_ Tx, _ []byte) (FieldType, []byte) {
 	if symbol.value == nil {
 		return TypeNil, nil
 	}
@@ -358,7 +357,7 @@ func (symbol *nonSetCompositeEntitySymbol) GetType() ast.NodeType {
 	return symbol.symbolType
 }
 
-func (symbol *nonSetCompositeEntitySymbol) Eval(tx *bbolt.Tx, rowId []byte) (FieldType, []byte) {
+func (symbol *nonSetCompositeEntitySymbol) Eval(tx Tx, rowId []byte) (FieldType, []byte) {
 	currentValue := rowId
 	var fieldType FieldType
 	for _, current := range symbol.chain {
@@ -372,7 +371,7 @@ type compositeEntitySetSymbol struct {
 	symbolType  ast.NodeType
 	chain       []iterableEntitySymbol
 	cursor      *stackedCursor
-	cursorLastF func(tx *bbolt.Tx, key []byte) (FieldType, []byte)
+	cursorLastF func(tx Tx, key []byte) (FieldType, []byte)
 }
 
 func (symbol *compositeEntitySetSymbol) getChain() []EntitySymbol {
@@ -399,7 +398,7 @@ func (symbol *compositeEntitySetSymbol) GetName() string {
 	return symbol.name
 }
 
-func (symbol *compositeEntitySetSymbol) OpenCursor(tx *bbolt.Tx, rowId []byte) ast.SetCursor {
+func (symbol *compositeEntitySetSymbol) OpenCursor(tx Tx, rowId []byte) ast.SetCursor {
 	stackCursor := &stackedCursor{
 		symbol: symbol,
 		tx:     tx,
@@ -420,7 +419,7 @@ func (symbol *compositeEntitySetSymbol) GetType() ast.NodeType {
 	return symbol.symbolType
 }
 
-func (symbol *compositeEntitySetSymbol) Eval(tx *bbolt.Tx, _ []byte) (FieldType, []byte) {
+func (symbol *compositeEntitySetSymbol) Eval(tx Tx, _ []byte) (FieldType, []byte) {
 	return symbol.cursorLastF(tx, symbol.cursor.key)
 }
 
@@ -462,7 +461,7 @@ type queryPathElem interface {
 
 type stackedCursor struct {
 	symbol *compositeEntitySetSymbol
-	tx     *bbolt.Tx
+	tx     Tx
 	stack  []queryPathElem
 	key    []byte
 }

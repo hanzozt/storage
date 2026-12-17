@@ -27,7 +27,6 @@ import (
 	"github.com/hanzozt/storage/ast"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
-	"go.etcd.io/bbolt"
 )
 
 var businesses = []string{"AllStuff", "Big Boxes Store", "Cables Galore", "Donut Shop", "Farm Equipment", "Game Snob", "Hotel", "Junk Food"}
@@ -67,7 +66,7 @@ type boltTest struct {
 }
 
 func (test *boltTest) createTestSchema() {
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		businessIndex := 0
 		placesBucket := GetOrCreatePath(tx, "application", "places")
 		for _, place := range places {
@@ -163,7 +162,7 @@ func (test *boltTest) setupScanEntity() {
 
 func (test *boltTest) toPersonList(ids []string) []*testPerson {
 	var result []*testPerson
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		for _, id := range ids {
 			if person := test.loadPerson(tx, id); person != nil {
 				result = append(result, person)
@@ -175,7 +174,7 @@ func (test *boltTest) toPersonList(ids []string) []*testPerson {
 	return result
 }
 
-func (test *boltTest) loadPerson(tx *bbolt.Tx, id string) *testPerson {
+func (test *boltTest) loadPerson(tx Tx, id string) *testPerson {
 	bucket := Path(tx, "application", "people", id)
 	if bucket == nil {
 		return nil
@@ -203,7 +202,7 @@ func (test *boltTest) query(queryString string) ([]string, int64) {
 	var result []string
 	var count int64
 	var err error
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		result, count, err = test.peopleStore.QueryIds(tx, queryString)
 		if err != nil {
 			return err
@@ -296,7 +295,7 @@ func (test *boltQueryTests) testPlaceIdsIn(t *testing.T) {
 
 	var alphaVilleId string
 
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		ids, _, err := test.placesStore.QueryIds(tx, `name = "Alphaville"`)
 		if err != nil {
 			return err
@@ -561,7 +560,7 @@ func (test *boltQueryTests) testIterateIds(t *testing.T) {
 	fmt.Printf("%v ids\n", count)
 
 	iterIdMap := map[string]struct{}{}
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		cursor := test.peopleStore.IterateIds(tx, ast.BoolNodeTrue)
 		test.NotNil(cursor)
 		for ; cursor.IsValid(); cursor.Next() {
@@ -590,7 +589,7 @@ func (test *boltQueryTests) testIterateIdsPaging(t *testing.T) {
 	ids, _ := test.query("skip 5 limit 5")
 
 	iterIdMap := map[string]struct{}{}
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		query, err := ast.Parse(test.peopleStore, "skip 5 limit 5")
 		if err != nil {
 			return err
@@ -626,7 +625,7 @@ func (test *boltQueryTests) testIterateIdsScan(t *testing.T) {
 	ids, count := test.query(fmt.Sprintf(`id >= "%v"`, middle))
 
 	iterIdMap := map[string]struct{}{}
-	err := test.db.View(func(tx *bbolt.Tx) error {
+	err := test.db.View(func(tx Tx) error {
 		cursor := test.peopleStore.IterateIds(tx, ast.BoolNodeTrue)
 		test.NotNil(cursor)
 		cursor.Seek([]byte(middle))
@@ -652,7 +651,7 @@ func (test *boltQueryTests) testIterateIdsScan(t *testing.T) {
 func (test *boltQueryTests) testReadIsolation(t *testing.T) {
 	test.switchTestContext(t)
 
-	err := test.db.Update(func(tx *bbolt.Tx) error {
+	err := test.db.Update(func(tx Tx) error {
 		_ = tx.DeleteBucket([]byte("read-isolation"))
 		bucket, err := tx.CreateBucket([]byte("read-isolation"))
 		if err != nil {
@@ -670,7 +669,7 @@ func (test *boltQueryTests) testReadIsolation(t *testing.T) {
 	ch := make(chan string, 20)
 
 	go func() {
-		err = test.db.View(func(tx *bbolt.Tx) error {
+		err = test.db.View(func(tx Tx) error {
 			time.Sleep(50 * time.Millisecond)
 			bucket := tx.Bucket([]byte("read-isolation"))
 			cursor := bucket.Cursor()
@@ -686,7 +685,7 @@ func (test *boltQueryTests) testReadIsolation(t *testing.T) {
 		})
 	}()
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("read-isolation"))
 		tb := NewTypedBucket(nil, bucket)
 		tb.PutValue([]byte("aa"), nil)
@@ -698,7 +697,7 @@ func (test *boltQueryTests) testReadIsolation(t *testing.T) {
 	test.NoError(err)
 	time.Sleep(50 * time.Millisecond)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("read-isolation"))
 		tb := NewTypedBucket(nil, bucket)
 		tb.PutValue([]byte("aaa"), nil)
@@ -710,7 +709,7 @@ func (test *boltQueryTests) testReadIsolation(t *testing.T) {
 	test.NoError(err)
 	time.Sleep(50 * time.Millisecond)
 
-	err = test.db.View(func(tx *bbolt.Tx) error {
+	err = test.db.View(func(tx Tx) error {
 		bucket := tx.Bucket([]byte("read-isolation"))
 		tb := NewTypedBucket(nil, bucket)
 		tb.PutValue([]byte("aaaa"), nil)
